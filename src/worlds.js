@@ -137,7 +137,7 @@ export class WorldRun {
   }
   finish() { this.done = true; this.ctx.say(this.w.lesson || 'World restored!', 'Odessa', 7); bus.emit('worldCleared', this.def.id); }
   collectPiece(m) {
-    this.scene.remove(m); this.pieces.splice(this.pieces.indexOf(m), 1);
+    this.scene.remove(m); this.pieces.splice(this.pieces.indexOf(m), 1); // pieces share pieceGeo/pieceMat (module-level): never disposed here
     this.ctx.progress.pieces.push(m.userData.piece); this.ctx.heart.addShard(); SFX.container(); bus.emit('toast', 'Heart Piece found!'); bus.emit('saveProgress');
   }
   update(dt, t, head) {
@@ -146,5 +146,5 @@ export class WorldRun {
     for (const m of this.pieces) { m.rotation.y += dt * 1.2; if (m.position.distanceToSquared(head) < 9) { this.collectPiece(m); break; } }
   }
   get gazeTargets() { const a = this.pieces.concat(this.plaques); if (this.beacon) a.push(this.beacon); return a; }
-  dispose() { if (this.pad) this.scene.remove(this.pad); if (this.beacon) this.scene.remove(this.beacon); for (const m of this.pieces) this.scene.remove(m); this.pieces = []; }
+  dispose() { if (this.pad) { this.scene.remove(this.pad); this.pad.geometry.dispose(); this.pad.material.dispose(); this.pad = null; } if (this.beacon) { this.scene.remove(this.beacon); this.beacon.traverse(c => { if (c.geometry) c.geometry.dispose(); if (c.material && c.material.dispose) c.material.dispose(); }); this.beacon = null; } for (const m of this.pieces) this.scene.remove(m); this.pieces = []; }
 }

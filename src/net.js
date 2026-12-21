@@ -5,6 +5,9 @@
 import * as THREE from 'three';
 import { bus } from './core.js';
 const _e = new THREE.Euler();
+const MAX_PEERS = 8;
+const isVec = (a, n, lim) => Array.isArray(a) && a.length === n && a.every(v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= lim);
+function disposeTree(o) { o.traverse(c => { if (c.geometry) c.geometry.dispose(); const ms = c.material ? (Array.isArray(c.material) ? c.material : [c.material]) : []; for (const mt of ms) mt.dispose(); }); }
 
 class LocalAdapter {
   constructor(room, onMsg) { this.ch = ('BroadcastChannel' in window) ? new BroadcastChannel('couchcape:' + room) : null; if (this.ch) this.ch.onmessage = e => onMsg(e.data); }
@@ -23,19 +26,24 @@ export class Net {
   }
   join(room = 'lobby') { this.adapter = new LocalAdapter(room, m => this.onMsg(m)); this.adapter.send({ t: 'hello', id: this.id }); }
   onMsg(m) {
-    if (!m || m.id === this.id || this.blocked.has(m.id)) return;
+    if (!m || typeof m !== 'object' || typeof m.id !== 'string' || !/^[a-z0-9]{1,16}$/.test(m.id) || m.id === this.id || this.blocked.has(m.id)) return;
     if (m.t === 'state') {
+      // validate shape + types before use; malformed messages are ignored silently
+      if (!isVec(m.p, 3, 500) || !isVec(m.q, 4, 2)) return;
+      if (m.h !== undefined && (typeof m.h !== 'string' || !/^[a-z0-9_-]{1,24}$/i.test(m.h))) return;
+      const name = typeof m.name === 'string' ? m.name.replace(/[\u0000-\u001f\u007f<>]/g, '').slice(0, 24) : 'Hero';
+      if (!this.peers.has(m.id) && this.peers.size >= MAX_PEERS) return; // cap peers
       let p = this.peers.get(m.id);
       if (!p) { p = { mesh: new THREE.Group(), target: new THREE.Vector3(), tq: new THREE.Quaternion(), seen: 0, hero: null, h: null }; this.scene.add(p.mesh); this.peers.set(m.id, p); bus.emit('peerJoin', m.id); bus.emit('toast', 'A friend joined!'); }
       if (m.h && m.h !== p.h && this.avatar) { // show the friend as their chosen hero
-        if (p.hero) p.mesh.remove(p.hero.group);
+        if (p.hero) { p.mesh.remove(p.hero.group); disposeTree(p.hero.group); }
         p.hero = this.avatar(m.h); p.hero.group.position.y = -1.6; p.hero.group.rotation.y = Math.PI; p.mesh.add(p.hero.group); p.h = m.h;
       } else if (!p.hero && !p.head) { p.head = new THREE.Mesh(this.headGeo, this.headMat); p.mesh.add(p.head); }
       if (p.hero && p.head) { p.mesh.remove(p.head); p.head = null; }
-      p.target.fromArray(m.p); p.tq.fromArray(m.q); p.seen = performance.now(); p.name = m.name;
+      p.target.fromArray(m.p); p.tq.fromArray(m.q); p.seen = performance.now(); p.name = name;
     } else if (m.t === 'bye') this.drop(m.id);
   }
-  drop(id) { const p = this.peers.get(id); if (p) { this.scene.remove(p.mesh); this.peers.delete(id); bus.emit('peerLeave', id); } }
+  drop(id) { const p = this.peers.get(id); if (p) { this.scene.remove(p.mesh); if (p.hero) disposeTree(p.hero.group); /* head geo/mat are shared: kept */ this.peers.delete(id); bus.emit('peerLeave', id); } }
   // moderation
   mute(id) { this.muted.add(id); }
   block(id) { this.blocked.add(id); this.drop(id); }
@@ -61,5 +69,5 @@ export class Net {
       } else p.mesh.quaternion.slerp(p.tq, Math.min(1, dt * 10));
     }
   }
-  leave() { if (this.adapter) { this.adapter.send({ t: 'bye', id: this.id }); this.adapter.close(); } }
+  leave() { if (this.adapter) { this.adapter.send({ t: 'bye', id: this.id }); this.adapter.close(); } for (const id of [...this.peers.keys()]) this.drop(id); }
 }

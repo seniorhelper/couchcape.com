@@ -1,6 +1,6 @@
 // LEVEL "Shatterbelt": deep-space asteroid belt beyond Aurelia, where the Ever-Glass mines mirror-ore.
 // All geometry and textures are procedural. Craggy cratered rocks are original code in the spirit of
-// the owner's own Attack of the AI rock look (displaced icosphere + craters + vertex colors).
+// an original rock look (displaced icosphere + craters + vertex colors).
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 

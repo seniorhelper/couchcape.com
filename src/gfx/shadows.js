@@ -56,7 +56,7 @@ export class ShadowArea {
   setEnabled(on) {
     on = on && this.quality !== 'off';
     if (on === this.enabled) return; this.enabled = on;
-    this.sun.castShadow = on; // one-time program variant switch; warm both with renderer.compile at boot (see INTEGRATE.md)
+    this.sun.castShadow = on; // one-time program variant switch; warm both with renderer.compile at boot 
   }
   setQuality(q) { this.quality = q; if (q === 'off') this.setEnabled(false); if (q === 'low') { this.sun.shadow.mapSize.set(512, 512); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } } }
   // call every frame (cheap): centre the frustum on the target, snapped to whole shadow texels along the light axes

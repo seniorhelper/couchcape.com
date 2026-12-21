@@ -304,7 +304,7 @@ GEN.foliage = (S, variant, seed) => { // overlapping leaves with midribs
   return { alb, h, rough, nStr: 3.5 };
 };
 
-GEN.fabric = (S, variant, seed) => { // over-under weave + fuzz (port of the Attack of the AI weave idea, re-written)
+GEN.fabric = (S, variant, seed) => { // over-under weave + fuzz (original weave)
   const N = S * S, alb = new Float32Array(N * 3), h = new Float32Array(N), rough = new Float32Array(N);
   const fz = fbm(S, 64, 2, seed), sl = fbm(S, 8, 3, seed + 2), cell = S / 64;
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {

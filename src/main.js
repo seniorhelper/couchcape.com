@@ -1,4 +1,4 @@
-// CouchCape v0.3 — seated, controller-free hero adventure for Meta Quest 3.
+// CouchCape v0.5 — seated, controller-free hero adventure for Meta Quest 3.
 // Aurelia (hub city + Ever-Glass) · Seam worlds (levels with zones, secrets, mini-bosses) · Skyboard (co-op board game)
 import * as THREE from 'three';
 import { bus, settings, saveSettings } from './core.js';
@@ -18,6 +18,7 @@ import { Lineup, loadHeroes, buildHero, heroName, HERO_ORDER } from './select.js
 import { DISTRICTS, LINES, say, setVoice, Glimmerlings, ChoicePanel } from './story.js';
 import { Menus } from './menu.js';
 import { loadLevels, WorldRun, MiniBoss, LEVEL_IDS, loadMiniBossArt, makeBeacon } from './worlds.js';
+import { Missions } from './missions.js'; // missions
 
 // ---------- renderer (Quest-tuned) ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -73,6 +74,7 @@ function saveProgress() { progress.districts = [...cleared]; try { localStorage.
 bus.on('saveProgress', saveProgress);
 progress.districts.forEach(d => cleared.add(d));
 
+let missions = null; // missions
 async function boot() {
   const [, , , cityMod, levels, , gfxMod, boardMod] = await Promise.all([
     loadHeroes(), loadFoeArt(), loadBossArt(),
@@ -110,6 +112,7 @@ async function boot() {
   rig.position.copy(spawn); beacon.copy(spawn);
   if (qTier) applyQuality();
   setActiveWorld('aurelia');
+  try { missions = new Missions({ scene, camera, seat, rig, gaze, heart, say, progress, flight, way, raids, DEST, LEVELS, levels: levelBuilt, hop, getState: () => state, getWorld: () => activeWorld, getRun: () => run }); } catch (e) { console.warn('missions failed', e); } // missions
   state = 'title';
   document.getElementById('enterXR').dataset.ready = '1'; checkXR();
 }
@@ -155,6 +158,7 @@ function refreshDestinations() {
   way.setDestinations(list);
   const acts = [
     { action: 'page', label: page === 'aurelia' ? 'Other Worlds' : 'Aurelia', color: '#9b7bff' },
+    { action: 'missions', label: 'Missions', color: '#ff4f8b' }, // missions
     { action: 'board', label: 'Board Game', color: '#ffd84d' },
     { action: 'signs', label: 'Hand Signs', color: '#ffb347' },
     { action: 'settings', label: 'Settings', color: '#7cf4ff' },
@@ -173,6 +177,7 @@ const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _hp = new THREE.Vector
 function headPos() { camera.getWorldPosition(_hp); return _hp.clone(); }
 function activate(fromHand) {
   initAudio();
+  if (missions && missions.activate(gaze.hit)) return; // missions
   const h = gaze.hit;
   if (h && h.userData.menuAct) { menus.activate(h); return; }
   if (h && h.userData.action) { doAction(h.userData.action); return; }
@@ -188,7 +193,7 @@ function activate(fromHand) {
   if (state !== 'play') return;
   if (fromHand !== undefined && hands.hands[fromHand].joints['index-finger-tip']) hands.hands[fromHand].joints['index-finger-tip'].getWorldPosition(_o);
   else { camera.getWorldPosition(_o); _o.y -= 0.15; }
-  gaze.dir(_d); powers.cast(_o, _d); if (avatar.hero && avatar.hero.cast) avatar.hero.cast();
+  gaze.dir(_d); if (powers.cast(_o, _d)) hands.cast(fromHand, _d); if (avatar.hero && avatar.hero.cast) avatar.hero.cast();
 }
 function doAction(a) {
   SFX.select();
@@ -199,6 +204,7 @@ function doAction(a) {
   else if (a === 'players') menus.open('players');
   else if (a === 'pause') menus.open('pause');
   else if (a === 'board') startBoard();
+  else if (a === 'missions') { if (missions) missions.openBoard(); } // missions
 }
 bus.on('pinch', ({ i }) => { if (!way.open || gaze.hit) activate(i); });
 bus.on('select', () => activate());
@@ -208,8 +214,7 @@ bus.on('palmLook', () => { if (state === 'play' || state === 'board' || state ==
 
 function pickHero(id) {
   heroId = id; powers.setHero(id); lineup.choose(id); SFX.container(); setAvatar(id);
-  const glove = POWERS[id].color;
-  hands.mesh.material.color.setHex(glove); hands.mesh.material.emissive.setHex(glove);
+  hands.setHero(id); // hero gauntlets (herohands.js)
   say(LINES.picked(heroName(id)));
   state = 'play'; net.out.h = id;
   setTimeout(() => say(LINES.wayfinder), 6500);
@@ -347,8 +352,18 @@ function addSeamGates() {
   });
 }
 function addSkyIsles() {
-  const N = 70, rock = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1.5, 7).rotateX(Math.PI).translate(0, -0.75, 0), new THREE.MeshStandardMaterial({ color: 0x8e7ab0, roughness: 0.95, flatShading: true }), N);
-  const top = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 0.1, 7).translate(0, 0.05, 0), new THREE.MeshStandardMaterial({ color: 0x79c96a, roughness: 0.9, flatShading: true }), N);
+  const isleGeo = new THREE.ConeGeometry(1, 1.5, 14, 7).rotateX(Math.PI).translate(0, -0.75, 0);
+  { // weathered rock: lumpy strata with a warm-to-shadow gradient toward the tip (was a flat 7-sided cone)
+    const P = isleGeo.attributes.position, col = new Float32Array(P.count * 3), c0 = new THREE.Color(0xd9a878), c1 = new THREE.Color(0x6e4a3c), c = new THREE.Color();
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), d = -y / 1.5, a = Math.atan2(z, x);
+      const k = 1 + (Math.sin(a * 3 + y * 7) * 0.16 + Math.sin(a * 7 - y * 13) * 0.08 + Math.sin(y * 21) * 0.05) * Math.min(1, d * 3 + 0.25);
+      P.setXYZ(i, x * k, y, z * k); c.copy(c0).lerp(c1, Math.min(1, d * 1.15)).multiplyScalar(0.88 + 0.12 * Math.sin(y * 26 + a * 2)); col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+    }
+    isleGeo.setAttribute('color', new THREE.BufferAttribute(col, 3)); isleGeo.computeVertexNormals();
+  }
+  const N = 70, rock = new THREE.InstancedMesh(isleGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.95 }), N);
+  const top = new THREE.InstancedMesh(new THREE.SphereGeometry(1.06, 18, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.16, 1), new THREE.MeshStandardMaterial({ color: 0x5fc257, roughness: 0.9 }), N);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3(); let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < N; i++) {
@@ -390,7 +405,7 @@ function applyOpts() {
   setVoice(settings.voice !== false); saveSettings(); heart.reset(true);
 }
 function begin() { applyOpts(); initAudio(); $('intro').hidden = true; state = 'select'; bus.emit('panelOpen'); say(LINES.welcome);
-  if (!navigator.onLine) setTimeout(() => bus.emit('toast', 'Offline: solo play works, multiplayer needs internet'), 4000); }
+  if (!navigator.onLine) setTimeout(() => bus.emit('toast', 'Offline: solo play works'), 4000); }
 const xrBtn = $('enterXR');
 function checkXR() {
   if (!xrBtn.dataset.ready) return;
@@ -398,8 +413,9 @@ function checkXR() {
   else xrBtn.textContent = 'VR not available here';
 }
 xrBtn.onclick = async () => {
-  const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local', 'hand-tracking', 'layers'] });
-  await renderer.xr.setSession(session);
+  let session;
+  try { session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local', 'hand-tracking', 'layers'] }); await renderer.xr.setSession(session); }
+  catch (e) { console.warn('VR start failed', e); xrBtn.textContent = 'VR could not start. Tap to try again'; return; }
   // Focus loss (system menu, guardian, etc.): stop input + simulation, keep rendering; show Pause on return.
   session.addEventListener('visibilitychange', () => { const was = paused; paused = session.visibilityState !== 'visible'; if (was && !paused && state !== 'title') menus.open('pause'); });
   session.addEventListener('end', () => { $('intro').hidden = false; state = 'title'; menus.close(); });
@@ -437,9 +453,10 @@ renderer.setAnimationLoop(() => {
   if (gfx && gfx.update) gfx.update(dt, time, camera);
   if (activeWorld === 'aurelia') for (const g of portals) g.update(time);
   if (state === 'boot' || state === 'title') { renderer.render(scene, camera); return; }
+  hands.flatOn = desk && avatar.view === 'first' && (state === 'play' || state === 'won') && !paused && !menus.group.visible && !way.open; // first-person hero arms on a screen
   if (!paused && !menus.group.visible) {
     _lf.set(0, 0, -1).applyQuaternion(camera.quaternion);
-    hands.update(camera.position, _lf, dt);
+    hands.update(camera.position, _lf, dt, powers, flight);
     const flying = (state === 'play' || state === 'won') && !way.open;
     flight.input = flying ? Math.max(hands.thrust(), keys.KeyW ? 1 : 0) : 0;
     if (keys.KeyS) flight.input = 0;
@@ -451,6 +468,7 @@ renderer.setAnimationLoop(() => {
     for (const t of raids.list) powerList.push(t);
     if (boss.active) for (const t of boss.targets) powerList.push(t);
     if (miniBoss && miniBoss.active) for (const t of miniBoss.targets) powerList.push(t);
+    if (missions) for (const t of missions.powerTargets) powerList.push(t); // missions
     powers.targets = powerList;
     powers.update(dt);
     if (state === 'play' && (settings.handsFree || (!desk && !hands.anyTracked()))) {
@@ -461,11 +479,12 @@ renderer.setAnimationLoop(() => {
     boss.update(dt, time, _hp, _d);
     if (miniBoss) miniBoss.update(dt, time, _hp);
     if (run) run.update(dt, time, _hp);
+    if (missions) missions.update(dt, time, _hp, _d); // missions
     if (state === 'board' && board) board.update(dt, time);
     glims.update(dt, _hp);
     heart.update(dt);
     net.update(dt, _hp, _hq);
-  } else { hands.update(camera.position, _lf.set(0, 0, -1).applyQuaternion(camera.quaternion), dt); }
+  } else { hands.update(camera.position, _lf.set(0, 0, -1).applyQuaternion(camera.quaternion), dt, powers, flight); }
   // gaze targets: UI first, then world interactables
   gazeList.length = 0;
   if (menus.group.visible) for (const m of menus.gazeTargets) gazeList.push(m);
@@ -474,6 +493,7 @@ renderer.setAnimationLoop(() => {
     if (choice.group.visible) for (const m of choice.buttons) gazeList.push(m);
     if (state === 'select' && lineup) for (const m of lineup.hitTargets) gazeList.push(m);
     if (state === 'play') { if (activeWorld === 'aurelia') for (const m of portals) gazeList.push(m); for (const m of glims.targets) gazeList.push(m); if (run) for (const m of run.gazeTargets) gazeList.push(m); }
+    if (state === 'play' && missions) for (const m of missions.gazeTargets) gazeList.push(m); // missions
     if (state === 'board' && board) for (const m of board.gazeTargets) gazeList.push(m);
   }
   gaze.targets = gazeList;
@@ -485,7 +505,7 @@ renderer.setAnimationLoop(() => {
 });
 
 // QA hooks (only with ?qa) — automated tests drive the full game loop.
-if (location.search.includes('qa')) {
+if (['localhost', '127.0.0.1'].includes(location.hostname) && location.search.includes('qa')) {
   window.__cc = { way, DEST, raids, boss, powers, heart, glims, choice, cleared, pickHero, activate, rig, camera, gaze, menus, hop, doAction, progress, startBoard,
     get run() { return run; }, get miniBoss() { return miniBoss; }, get board() { return board; }, get state() { return state; }, get LEVELS() { return LEVELS; } };
   window.__ccInfo = () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, tex: renderer.info.memory.textures });

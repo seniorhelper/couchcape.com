@@ -10,7 +10,7 @@
 export class BoardNet {
   constructor(room = 'skyboard') {
     this.id = Math.random().toString(36).slice(2, 10); this.role = null; this.seq = 0;
-    this.onState = null; this.onAction = null; this.onJoin = null; this.onLeave = null;
+    this.seen = new Set(); this.onState = null; this.onAction = null; this.onJoin = null; this.onLeave = null;
     this.ch = ('BroadcastChannel' in globalThis) ? new BroadcastChannel('couchcape:board:' + room) : null;
     if (this.ch) this.ch.onmessage = e => this.onMsg(e.data);
   }
@@ -20,12 +20,12 @@ export class BoardNet {
   broadcast(G, ev) { if (this.role === 'host') this.send({ t: 'bstate', id: this.id, seq: ++this.seq, snap: JSON.stringify(G), ev }); }
   sendAction(fn, arg) { if (this.role === 'guest') this.send({ t: 'bact', id: this.id, fn, arg }); }
   onMsg(m) {
-    if (!m || m.id === this.id) return;
+    if (!m || typeof m !== 'object' || typeof m.id !== 'string' || !/^[a-z0-9]{1,16}$/.test(m.id) || m.id === this.id) return; // malformed: ignore silently
     if (this.role === 'host') {
-      if (m.t === 'bjoin' && this.onJoin) this.onJoin(m.id, m.hero);
-      else if (m.t === 'bact' && this.onAction) this.onAction(m);
-      else if (m.t === 'bbye' && this.onLeave) this.onLeave(m.id);
-    } else if (this.role === 'guest' && m.t === 'bstate' && m.seq > (this.lastSeq || 0)) { this.lastSeq = m.seq; if (this.onState) this.onState(m); }
+      if (m.t === 'bjoin' && this.onJoin) { if (typeof m.hero === 'string' && /^[a-z0-9_-]{1,24}$/i.test(m.hero) && this.seen.size < 8) { this.seen.add(m.id); this.onJoin(m.id, m.hero); } }
+      else if (m.t === 'bact' && this.onAction) { if (['act', 'choose', 'miniResult'].includes(m.fn) && JSON.stringify(m.arg === undefined ? null : m.arg).length < 2000) this.onAction(m); }
+      else if (m.t === 'bbye' && this.onLeave) { this.seen.delete(m.id); this.onLeave(m.id); }
+    } else if (this.role === 'guest' && m.t === 'bstate' && Number.isFinite(m.seq) && m.seq > (this.lastSeq || 0) && typeof m.snap === 'string' && m.snap.length < 200000 && (m.ev === undefined || Array.isArray(m.ev))) { this.lastSeq = m.seq; if (this.onState) this.onState(m); }
   }
   leave() { this.send({ t: 'bbye', id: this.id }); if (this.ch) this.ch.close(); this.ch = null; }
 }

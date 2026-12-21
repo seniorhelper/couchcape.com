@@ -1,9 +1,9 @@
 // CouchCape gfx: material library + material-tag contract.
 //  applyMaterials(root)  - swaps opaque MeshStandard/Lambert/Phong meshes tagged with mesh.userData.mat for a SHARED
-//                          textured PBR material per tag+variant (+colour). See RECIPES and INTEGRATE.md for the options.
+//                          textured PBR material per tag+variant (+colour). See RECIPES for the options.
 //  upgradeCity(cityRoot) - upgrades Aurelia's own materials (tagged material.userData.gfx in city.js) in place.
 //  rimify(group, color)  - cheap fresnel rim (one pow) on a hero's lit materials, for readability against busy skies.
-//  asteroidGeometry(seed, detail, opts) - cratered rock geometry (port of the Attack of the AI asteroid builder).
+//  asteroidGeometry(seed, detail, opts) - cratered rock geometry (procedural, original).
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getTextureSet, triplanar } from './textures.js';

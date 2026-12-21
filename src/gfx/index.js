@@ -1,4 +1,4 @@
-// CouchCape graphics engine entry point. See INTEGRATE.md for the exact main.js calls.
+// CouchCape graphics engine entry point. 
 import * as THREE from 'three';
 import { setupLighting, PRESETS } from './lighting.js';
 import { realStarSky as _realStarSky } from './sky.js';
@@ -23,7 +23,7 @@ export function initGfx({ scene, renderer, camera, preset = 'aurelia-day', quali
     syncStars(p);
   });
   setPreset(preset); // re-run now that listeners are attached (stars, env intensities)
-  if (location.search.includes('fps')) G.hud = perfHud(renderer, camera);
+  if (['localhost', '127.0.0.1'].includes(location.hostname) && location.search.includes('fps')) /* perf HUD: local dev only */ G.hud = perfHud(renderer, camera);
   G.api = { setPreset, applyMaterials, upgradeCity, addContactShadow, realStarSky, rimify, setupHeroStage, setShadowQuality, setHeroStageVisible, update, rig, shadow, asteroidGeometry };
   return G.api;
 }

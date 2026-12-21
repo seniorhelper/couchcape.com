@@ -32,12 +32,12 @@ const _n = new THREE.Vector3(), _c1 = new THREE.Color(), _c2 = new THREE.Color()
 
 // ------------------------------------------------------------------ palette
 const PAL = {
-  cream: 0xfbeedf, white: 0xfffaf0, shadow: 0xb9aedb, rockTop: 0xeadccd, rockBot: 0x9a8dbb,
+  cream: 0xfbeedf, white: 0xfffaf0, shadow: 0xaab8dc, rockTop: 0xf0dcc2, rockBot: 0xa57f68,
   gold: 0xe8b25c, bronze: 0xa4642f, ivory: 0xf5ebd5,
-  gA: 0x8fcf6c, gB: 0x4fa966, gC: 0x35905c,
+  gA: 0x8fdc5a, gB: 0x3fb35c, gC: 0x2a9455,
   pink: 0xffa6d0, pinkL: 0xffd0e6, mag: 0xe2509f,
 };
-const SHADOW = new THREE.Color(0xc7a6cf);
+const SHADOW = new THREE.Color(0xb7b6d2);
 const ALB = 0.8;
 
 // color functions: (out, wx, wy, wz, nx, ny, nz)
@@ -153,7 +153,7 @@ const SKY = {
 };
 const FOG_COL = new THREE.Color(0xe9cfe2);
 const UNI = {
-  uSkyT: { value: new THREE.Color(0xa9b4f4) }, uSkyH: { value: new THREE.Color(0xffd6cb) },
+  uSkyT: { value: new THREE.Color(0x4f88e8) }, uSkyH: { value: new THREE.Color(0xffe3b4) },
   uSunDir: { value: SUN_DIR }, uSunCol: { value: new THREE.Color(0xffe6bd) }, uTime: UT,
   uFakeRefl: { value: 1.0 }, // gfx/materials.js lowers this once the real PMREM environment is on
 };
@@ -312,7 +312,7 @@ void main(){ vec2 p = (vUv - 0.5) * 2.0;
 
   // ---------------------------------------------------------------- distant mountains + islands
   {
-    const layers = [{ r: 418, base: -150, amp: 70, off: 40, top: 0x9fa9de, bot: 0xe6d2ea, seed: 1 }, { r: 405, base: -150, amp: 52, off: 10, top: 0xb7aee4, bot: 0xecd7e8, seed: 2 }, { r: 392, base: -150, amp: 34, off: -25, top: 0xcdbfe9, bot: 0xf1dbe6, seed: 3 }];
+    const layers = [{ r: 418, base: -150, amp: 70, off: 40, top: 0x5b84d8, bot: 0xcfe0fb, seed: 1 }, { r: 405, base: -150, amp: 52, off: 10, top: 0x7d9fe2, bot: 0xdbe8fc, seed: 2 }, { r: 392, base: -150, amp: 34, off: -25, top: 0x9fbaec, bot: 0xe8f0fd, seed: 3 }];
     const N = 180;
     layers.forEach((L) => {
       const pos = [], col = [], idx = [];

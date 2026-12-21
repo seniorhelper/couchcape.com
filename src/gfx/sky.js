@@ -4,7 +4,7 @@
 //  - auroraSkyMaterial(): 'neon-night' sky with slow aurora curtains (<= 0.05 Hz drift, no flashing)
 //  - studioSkyMaterial(): soft studio sphere with two softboxes (clay / paradox levels, mostly for reflections)
 //  - realStarSky(scene, opts): the real night sky (HYG star catalog + baked Milky Way + deep-sky objects), ported from the
-//    owner's Attack of the AI renderer and rewritten readable. Data: game/data/stars.bin, starnames.json, dso.json.
+//    an earlier in-house renderer and rewritten readable. Data: game/data/stars.bin, starnames.json, dso.json.
 // All domes use the "z = w" trick, so they always sit on the far plane and never need to follow the camera.
 import * as THREE from 'three';
 

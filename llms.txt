@@ -1,0 +1,22 @@
+# CouchCape
+
+> CouchCape is a free, seated, controller-free fantasy hero game that runs in the Meta Quest browser (WebXR) using hand tracking, gaze and a spoken guide. It also plays on a normal screen with mouse and keyboard. No install, no account, no ads, no analytics. Published by Eye To Ad Media, Denver, Colorado. Phone 1-800-481-8638.
+
+Key facts:
+- Seven original heroes, a sky hub city (Aurelia) and four worlds: Shatterbelt, Lumen Grid, Mudlark Hollow, Paradox Gardens.
+- Seated play, resting-hand signs, hands-free gaze mode, comfort levels, reduce-effects option, four difficulty levels.
+- Nobody is hurt in the game; foes are sealed.
+- Multiplayer works only between tabs on the same device. Online play is not available.
+- Settings and progress are saved only on the device.
+- Entertainment only; no health or therapy claims.
+
+## Pages
+- [Play CouchCape](https://www.couchcape.com/): the game and short answers
+- [How to play](https://www.couchcape.com/how-to-play/): turn on hand tracking, open the game in the Quest browser, troubleshooting
+- [Heroes](https://www.couchcape.com/heroes/): the seven heroes and their powers
+- [Worlds](https://www.couchcape.com/worlds/): Aurelia, the four worlds, missions and creatures
+- [Accessibility](https://www.couchcape.com/accessibility/): features and known limits
+- [Family guide](https://www.couchcape.com/vr-games-for-seniors/): helping a parent or grandparent try seated VR
+- [Care communities](https://www.couchcape.com/care-communities/): entertainment for senior living, hospitals, libraries and schools, with an inquiry form
+- [Hand signs](https://www.couchcape.com/hand-signs/): every hand sign
+- [Terms](https://www.couchcape.com/terms/) and [Privacy](https://www.couchcape.com/privacy/)

@@ -457,11 +457,12 @@ export class BoardGame {
     const n = this.net;
     n.onJoin = (id, hero) => { const seat = this.G.players.find(p => p.human && p.owner === 'remote') || this.G.players.find(p => !p.human && p.slot !== 0); if (!seat) return; seat.human = true; seat.owner = id; this.say('Odessa', `A friend joined as ${heroName(seat.heroId)}!`, true); this.drawStatus(); this.broadcast([]); };
     n.onLeave = id => { for (const p of this.G.players) if (p.owner === id) { p.owner = null; p.human = false; } this.drawStatus(); this.broadcast([]); if (this.mode === 'wait') this.mode = 'idle'; };
-    n.onAction = m => { const p = this.actingPlayer(); if (!p || p.owner !== m.id) return; if (!['act', 'choose', 'miniResult'].includes(m.fn)) return; this.mode = 'idle'; this.hideButtons(); this.apply(m.fn, m.arg); };
+    n.onAction = m => { const p = this.actingPlayer(); if (!p || p.owner !== m.id) return; if (!['act', 'choose', 'miniResult'].includes(m.fn)) return; if (m.arg !== undefined && m.arg !== null && typeof m.arg !== 'number' && typeof m.arg !== 'string' && typeof m.arg !== 'boolean' && (typeof m.arg !== 'object' || JSON.stringify(m.arg).length > 2000)) return; this.mode = 'idle'; this.hideButtons(); this.apply(m.fn, m.arg); };
   }
   wireGuest() {
     this.net.onState = m => {
       let G; try { G = JSON.parse(m.snap); } catch (e) { return; }
+      if (!G || typeof G !== 'object' || !Array.isArray(G.players) || G.players.length < 1 || G.players.length > 4 || !G.players.every(p => p && typeof p.heroId === 'string' && this.heroIds.includes(p.heroId))) return; // malformed snapshot: ignore
       const rebuild = !this.G || this.G.players.length !== G.players.length || G.players.some((p, i) => p.heroId !== this.G.players[i].heroId);
       this.G = G; if (rebuild) { this.vis = this.snapVis(); this.buildTokens(); this.syncVisuals(); }
       if (this.mini && this.G.phase !== 'mini' && this.G.phase !== 'trial') { this.mini.end(); this.mini = null; }

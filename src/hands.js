@@ -1,7 +1,8 @@
-// Controller-free hands: stylized light-glove rendering + robust gestures.
+// Controller-free hands: hero gauntlet rendering (herohands.js) + robust gestures.
 // Gestures: pinch (with hysteresis), palm-forward "thrust", fist.
 import * as THREE from 'three';
 import { bus } from './core.js';
+import { HeroHands } from './herohands.js';
 
 const JOINTS = ['wrist','thumb-metacarpal','thumb-phalanx-proximal','thumb-phalanx-distal','thumb-tip',
  'index-finger-metacarpal','index-finger-phalanx-proximal','index-finger-phalanx-intermediate','index-finger-phalanx-distal','index-finger-tip',
@@ -9,21 +10,15 @@ const JOINTS = ['wrist','thumb-metacarpal','thumb-phalanx-proximal','thumb-phala
  'ring-finger-metacarpal','ring-finger-phalanx-proximal','ring-finger-phalanx-intermediate','ring-finger-phalanx-distal','ring-finger-tip',
  'pinky-finger-metacarpal','pinky-finger-phalanx-proximal','pinky-finger-phalanx-intermediate','pinky-finger-phalanx-distal','pinky-finger-tip'];
 
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();
-const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _UP = new THREE.Vector3(0, 1, 0);
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
 
 export class Hands {
   constructor(renderer, parent) {
     this.hands = [renderer.xr.getHand(0), renderer.xr.getHand(1)];
     this.state = [this.blank(), this.blank()];
-    const geo = new THREE.SphereGeometry(1, 10, 8);
-    const mat = new THREE.MeshStandardMaterial({ color: 0x7cf4ff, emissive: 0x2aa8c4, emissiveIntensity: 0.9, roughness: 0.35 });
-    this.mesh = new THREE.InstancedMesh(geo, mat, 50);
-    this.mesh.frustumCulled = false; this.mesh.count = 0;
-    parent.add(this.mesh);
-    // glove "bones": a soft tube between each pair of joints so hands read as gloves, not dots
-    this.bones = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 8, 1, true), mat, 60);
-    this.bones.frustumCulled = false; this.bones.count = 0; parent.add(this.bones);
+    // armored hero gauntlets driven by the joints (and first-person arms when playing on a screen)
+    this.hero = new HeroHands(parent, renderer);
+    this.flatOn = false; // the game sets this while playing on a screen
     this.hands.forEach((h, i) => {
       parent.add(h);
       h.addEventListener('connected', e => { this.state[i].handed = e.data.handedness; this.state[i].tracked = true; });
@@ -31,26 +26,14 @@ export class Hands {
     });
   }
   blank() { return { tracked: false, handed: '', pinch: false, thrust: 0, fist: false, palmN: new THREE.Vector3(), tip: new THREE.Vector3() }; }
+  setHero(id) { this.hero.setHero(id); }
+  cast(i, dir) { this.hero.cast(i, dir, this); }
   joint(i, name) { const j = this.hands[i].joints[name]; return j && j.visible !== false ? j : null; }
 
-  update(headPos, headFwd, dt = 1 / 72) {
-    let n = 0, nb = 0;
+  update(headPos, headFwd, dt = 1 / 72, powers = null, flight = null) {
     for (let i = 0; i < 2; i++) {
       const st = this.state[i], h = this.hands[i];
       if (!st.tracked || !h.joints || !h.joints['wrist']) { st.pinch = false; st.thrust = 0; st.squeeze = 0; st.fistT = 0; continue; }
-      // render joints
-      for (let k = 0; k < JOINTS.length; k++) {
-        const j = h.joints[JOINTS[k]]; if (!j) continue;
-        const r = (k % 5 === 4 ? 0.0075 : 0.0095);
-        _s.set(r, r, r); _m.compose(j.position, _q.identity(), _s);
-        this.mesh.setMatrixAt(n++, _m);
-        if (k > 0) { // bone from the previous joint in this finger (finger roots connect to the wrist)
-          const pj = h.joints[JOINTS[(k - 1) % 5 === 0 ? 0 : k - 1]]; if (!pj) continue;
-          _a.subVectors(j.position, pj.position); const len = _a.length(); if (len < 1e-4) continue;
-          _q.setFromUnitVectors(_UP, _a.multiplyScalar(1 / len)); _b.addVectors(j.position, pj.position).multiplyScalar(0.5);
-          const br = (k - 1) % 5 === 0 ? 0.0105 : 0.008; _s.set(br, len, br); _m.compose(_b, _q, _s); this.bones.setMatrixAt(nb++, _m);
-        }
-      }
       const thumb = h.joints['thumb-tip'], index = h.joints['index-finger-tip'];
       const wrist = h.joints['wrist'], idxM = h.joints['index-finger-metacarpal'], pnkM = h.joints['pinky-finger-metacarpal'], midT = h.joints['middle-finger-tip'];
       if (!thumb || !index || !wrist || !idxM || !pnkM || !midT) continue;
@@ -103,8 +86,8 @@ export class Hands {
     this.capeT = spread ? (this.capeT || 0) + dt : 0;
     if (this.capeT > 0.4 && !this.capeFired) { this.capeFired = true; bus.emit('capeSpread'); }
     if (!spread) this.capeFired = false;
-    this.mesh.count = n; this.mesh.instanceMatrix.needsUpdate = true;
-    this.bones.count = nb; this.bones.instanceMatrix.needsUpdate = true;
+    this.hero.flatOn = this.flatOn;
+    this.hero.update(dt, this, headFwd, powers, flight);
   }
   thrust() { return Math.max(this.state[0].thrust, this.state[1].thrust, this.state[0].squeeze || 0, this.state[1].squeeze || 0); }
   boost() { return !!(this.state[0].squeeze && this.state[1].squeeze); }

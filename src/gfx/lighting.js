@@ -5,12 +5,13 @@
 import * as THREE from 'three';
 import { atmoSkyMaterial, auroraSkyMaterial, studioSkyMaterial, skyDome, FOG_SUN } from './sky.js';
 
-const AURELIA = { top: 0x8f9df0, mid: 0xc2b0f0, hor: 0xffcfc4, low: 0xf2d6ea, nadir: 0xaeb6f2, sun: 0xffe1b0 };
+// v0.5 look: clear cobalt sky over a warm golden horizon (was a flat lavender haze that washed the whole city out)
+const AURELIA = { top: 0x2c66dc, mid: 0x69b0ff, hor: 0xffe3b4, low: 0xffd2ba, nadir: 0x7aa6ee, sun: 0xfff0c2 };
 export const PRESETS = {
   'aurelia-day': {
-    sky: 'atmo', pal: { ...AURELIA, fog: 0xe9cfe2, fogSun: 0xffe0b8, fogSunAmt: 0.45, haze: 0.55, sunSize: 0.026 },
-    sunDir: [-0.42, 0.26, -0.87], sunColor: 0xffe6c8, sunI: 2.5, hemiSky: 0xcfd8ff, hemiGround: 0x7a5fa0, hemiI: 0.3,
-    fog: { color: 0xd9c2ea, near: 220, far: 2100 }, bg: 0xe7cde0, tone: THREE.ACESFilmicToneMapping, exposure: 0.86, env: 0.45,
+    sky: 'atmo', pal: { ...AURELIA, fog: 0xc4dcfb, fogSun: 0xffd9a0, fogSunAmt: 0.6, haze: 0.34, sunSize: 0.026 },
+    sunDir: [-0.42, 0.34, -0.84], sunColor: 0xfff0d6, sunI: 3.1, hemiSky: 0xb9dcff, hemiGround: 0xd9a57e, hemiI: 0.55,
+    fog: { color: 0xb9d6fa, near: 380, far: 3400 }, bg: 0xb9d6fa, tone: THREE.ACESFilmicToneMapping, exposure: 1.0, env: 0.7,
   },
   dusk: {
     sky: 'atmo', pal: { top: 0x3b3f8f, mid: 0x9a6fb8, hor: 0xffa27a, low: 0xc98aa8, nadir: 0x4b4a8a, sun: 0xffb070, fog: 0xd99aa0, fogSun: 0xffa060, fogSunAmt: 0.8, haze: 0.7, sunSize: 0.03 },
