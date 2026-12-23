@@ -47,7 +47,7 @@ export function init(ctx) {
   const proxies = [];
   for (let i = 0; i < SEEDS_PER_WORLD; i++) { const m = new THREE.Mesh(proxyGeo, proxyMat); m.userData = { gazeable: true, dwell: true, dwellTime: 0.9, sys: 'progress', seed: i }; ctx.scene.add(m); m.visible = false; proxies.push(m); }
   const gazeTargets = [];
-  const dummy = new THREE.Object3D(), head = new THREE.Vector3();
+  const dummy = new THREE.Object3D(), head = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   let world = null, builtRef = null, active = [];
 
   const hash = (n) => { const s = Math.sin(n * 91.7 + 13.1) * 43758.5453; return s - Math.floor(s); };
@@ -74,7 +74,8 @@ export function init(ctx) {
   function hideSeeds() { stars.count = 0; active = []; gazeTargets.length = 0; for (const p of proxies) p.visible = false; }
   function spawnSeeds(w) {
     hideSeeds();
-    const pos = seedPositions(w); if (!pos) return false;
+    let pos = seedPositions(w); if (!pos) return false;
+    pos = pos.map(p => (p.isVector3 ? p : p.pos || p.position || p)).filter(p => p && p.isVector3);
     const got = P.seeds[w] || [];
     active = pos.map((p, i) => ({ p, i, on: !got.includes(i) }));
     stars.count = active.length;
@@ -86,7 +87,7 @@ export function init(ctx) {
     s.on = false; proxies[i].visible = false; const ix = gazeTargets.indexOf(proxies[i]); if (ix >= 0) gazeTargets.splice(ix, 1);
     if (!addSeed(world, i)) return true;
     SFX.spark();
-    const fx = ctx.sys && ctx.sys.fx; try { fx?.sparks?.(s.p, new THREE.Vector3(0, 1, 0), 24, 0xffd45a); } catch (e) {}
+    const fx = ctx.sys && ctx.sys.fx; try { fx?.sparks?.(s.p, up, 24, 0xffd45a); } catch (e) {}
     const n = seeds(world).found;
     bus.emit('toast', `Star Seed ${n} of ${SEEDS_PER_WORLD}`);
     ctx.heart?.addSparks?.(n === SEEDS_PER_WORLD ? 100 : 5);
@@ -115,6 +116,7 @@ export function init(ctx) {
     get data() { return P; },
     gazeTargets,
     onWorld(id) { world = id; builtRef = null; hideSeeds(); },
+    always() { ctx.missions?.always?.(ctx); }, // also while a menu pauses the game: the mission card hides behind no panel
     update(dt, t) {
       if (world === null) world = ctx.getWorld();
       const built = world === 'aurelia' ? ctx.DEST.plaza : ctx.getBuilt();

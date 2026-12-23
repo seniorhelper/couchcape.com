@@ -1,5 +1,6 @@
 // Aurelia (placeholder name) - luminous floating utopian city. 100% procedural, no lights, no shadows.
 import * as THREE from 'three';
+import { splitInstanced, Cell } from '../levels/chunk.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const TAU = Math.PI * 2;
@@ -57,10 +58,18 @@ function grad(y0, hex0, y1, hex1) {
   return (o, x, y) => { o.copy(a).lerp(b, clamp((y - y0) / (y1 - y0))); };
 }
 
+// Distance detail: a builder may leave a lighter version of itself in userData.low; cells of the city use it when far away.
+const withLow = (g, low) => { g.userData.low = low; return g; };
+// where a thing belongs: the plaza disc, then two rings of eight slices
+const cellOf = (x, y, z) => { const d = Math.hypot(x, z); return d < 60 ? 0 : (d < 170 ? 1 : 9) + Math.floor((Math.atan2(z, x) / TAU + 1) * 8) % 8; };
 class Bucket {
-  constructor() { this.geos = []; }
+  constructor() { this.geos = []; this.lows = new Map(); }
   add(geo, cf, o = {}) {
-    const g = geo.index ? geo.toNonIndexed() : geo.clone();
+    const g = this.bake(geo, cf, o); this.geos.push(g);
+    if (geo.userData.low) { const q = o.q && o.q.clone(); this.lows.set(g, () => this.bake(geo.userData.low(), cf, q ? { ...o, q } : o)); }
+  }
+  bake(geo, cf, o) {
+    const g = geo.index ? geo.toNonIndexed() : geo.clone(); g.userData = {};
     if (g.attributes.uv) g.deleteAttribute('uv');
     const s = o.s ?? 1;
     _s.set(o.sx ?? s, o.sy ?? s, o.sz ?? s);
@@ -73,8 +82,7 @@ class Bucket {
       cf(_c1, pos.getX(i), pos.getY(i), pos.getZ(i), nor.getX(i), nor.getY(i), nor.getZ(i));
       col[i * 3] = _c1.r; col[i * 3 + 1] = _c1.g; col[i * 3 + 2] = _c1.b;
     }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    this.geos.push(g);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
   }
   // beam between two points using a unit-Y geometry
   beam(geo, a, b, thick, cf) {
@@ -82,6 +90,18 @@ class Bucket {
     _q.setFromUnitVectors(UP, d.normalize());
     const q = _q.clone();
     this.add(geo, cf, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2, sx: thick, sy: len, sz: thick, q });
+  }
+  light() { const g = mergeGeometries(this.geos.map((x) => { const f = this.lows.get(x); return f ? f() : x; }), false); return g; }
+  // the whole bucket as separate city cells, each skipped when out of view and drawn lighter when far away
+  cells(mat, root) {
+    const by = new Map(), P = new THREE.Vector3();
+    for (const g of this.geos) { g.computeBoundingBox(); g.boundingBox.getCenter(P); const k = cellOf(P.x, P.y, P.z); if (!by.has(k)) by.set(k, []); by.get(k).push(g); }
+    for (const [k, list] of by) {
+      const mk = (l) => { const g = mergeGeometries(l, false), m = new THREE.Mesh(g, mat); g.computeBoundingSphere(); m.matrixAutoUpdate = false; m.updateMatrix(); return m; };
+      const hi = mk(list); if (k === 0 || !list.some((g) => this.lows.has(g))) { root.add(hi); continue; }
+      root.add(new Cell(hi, mk(list.map((g) => { const f = this.lows.get(g); return f ? f() : g; })), 45));
+    }
+    this.geos.forEach((x) => x.dispose()); this.geos = []; this.lows.clear();
   }
   mesh(mat) {
     if (!this.geos.length) return null;
@@ -92,8 +112,9 @@ class Bucket {
 }
 
 // ------------------------------------------------------------------ geometry helpers
-const lathe = (pts, seg = 24) => new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(p[0], p[1])), seg);
+const lathe = (pts, seg = 24) => { const g = new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(p[0], p[1])), seg); return seg < 10 ? g : withLow(g, () => lathe(pts, seg >> 1)); };
 function displace(geo, amp, freq, maskFn, seed = 0) {
+  const low = geo.userData.low;
   if (!geo.index) { geo.deleteAttribute('uv'); geo.deleteAttribute('normal'); geo = mergeVertices(geo, 1e-4); geo.computeVertexNormals(); }
   const p = geo.attributes.position, n = geo.attributes.normal;
   for (let i = 0; i < p.count; i++) {
@@ -101,7 +122,7 @@ function displace(geo, amp, freq, maskFn, seed = 0) {
     const d = fbm(x * freq + seed, y * freq, z * freq - seed) * amp * (maskFn ? maskFn(x, y, z) : 1);
     p.setXYZ(i, x + n.getX(i) * d, y + n.getY(i) * d, z + n.getZ(i) * d);
   }
-  geo.computeVertexNormals(); return geo;
+  geo.computeVertexNormals(); return low ? withLow(geo, () => displace(low(), amp, freq, maskFn, seed)) : geo;
 }
 function sweep(pts, nrm, wFn, hFn, N = 18, sec = 8) {
   const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.5);
@@ -121,7 +142,7 @@ function sweep(pts, nrm, wFn, hFn, N = 18, sec = 8) {
     idx.push(a, c, b, b, c, d);
   }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return N < 4 ? g : withLow(g, () => sweep(pts, nrm, wFn, hFn, N >> 1, sec > 6 ? 6 : 3));
 }
 function columnGeo(h, r, seg = 12, simple = false) {
   const R = r;
@@ -139,7 +160,7 @@ const G = {
   beamT: new THREE.CylinderGeometry(0.35, 0.5, 1, 6, 1),
   oct: new THREE.OctahedronGeometry(1, 0),
 };
-function torusGeo(R, t, seg = 48, tseg = 6) { const g = new THREE.TorusGeometry(R, t, tseg, seg); g.rotateX(PI / 2); return g; }
+function torusGeo(R, t, seg = 48, tseg = 6) { const g = new THREE.TorusGeometry(R, t, tseg, seg); g.rotateX(PI / 2); return seg < 12 ? g : withLow(g, () => torusGeo(R, t, seg >> 1, tseg > 4 ? 4 : 3)); }
 const bushGeos = [0, 1, 2].map((i) => { const g = G.ico1.clone(); g.scale(1, 0.78, 1); return displace(g, 0.7, 1.3, null, i * 7.3); });
 const ico2 = new THREE.IcosahedronGeometry(1, 2);
 const lawnGeo = lathe([[1, 0], [0.85, 0.2], [0.5, 0.42], [0, 0.5]], 28);
@@ -799,7 +820,10 @@ void main(){ vec2 p = (vUv - 0.5) * 2.0;
   }
 
   // ---------------------------------------------------------------- build static meshes
-  [[B.stone, matStone], [B.bronze, matBronze], [B.fol, matFol], [B.rock, matRock], [B.glow, matGlow]].forEach(([b, m]) => { const mesh = b.mesh(m); if (mesh) root.add(mesh); });
+  [[B.stone, matStone], [B.fol, matFol], [B.rock, matRock], [B.glow, matGlow]].forEach(([b, m]) => b.cells(m, root));
+  { const mesh = B.bronze.mesh(matBronze); if (mesh) root.add(mesh); }
+  // instances by the same cells, with a lighter copy for far away
+  const addCells = (im, light) => { light.computeBoundingSphere(); for (const m of splitInstanced(im, cellOf)) { const lo = new THREE.InstancedMesh(light, m.material, m.count); lo.instanceMatrix = m.instanceMatrix; lo.instanceColor = m.instanceColor; lo.boundingSphere = m.boundingSphere.clone(); lo.matrixAutoUpdate = m.matrixAutoUpdate; root.add(new Cell(m, lo, 40)); } };
   { const m = B.mtn.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, fog: true, side: THREE.DoubleSide })); m.renderOrder = -90; root.add(m); }
 
   // blossom trees (instanced)
@@ -811,20 +835,20 @@ void main(){ vec2 p = (vUv - 0.5) * 2.0;
     const cols = [PAL.pink, 0xff8ec4, PAL.pinkL, PAL.mag];
     const blobs = [[0.35, 4.3, 0.1, 1.7], [-1.2, 3.8, 0.4, 1.15], [1.4, 3.7, -0.3, 1.15]];
     blobs.forEach(([x, y, z, r], i) => {
-      const g = displace(G.ico1.clone(), 0.3, 1.4, null, i * 3.1);
+      const g = displace(withLow(G.ico1.clone(), () => new THREE.SphereGeometry(1, 7, 4)), 0.3, 1.4, null, i * 3.1);
       const c0 = new THREE.Color(cols[i % 3]);
       bk.add(g, (o, wx, wy) => { o.copy(c0).lerp(_c2.set(PAL.pinkL), clamp((wy - 3.5) / 2.2) * 0.6); o.lerp(_c2.set(PAL.mag), clamp((4.0 - wy) / 1.8) * 0.35); }, { x, y, z, s: r });
     });
     const big = treeList.filter((t) => t[3] > 2.5), rest = treeList.filter((t) => t[3] <= 2.5);
     for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
     treeList.length = 0; treeList.push(...big, ...rest.slice(0, 160 - big.length));
-    const g = mergeGeometries(bk.geos, false);
+    const g = mergeGeometries(bk.geos, false), light = bk.light();
     const im = new THREE.InstancedMesh(g, matTree, treeList.length); im.frustumCulled = false;
     treeList.forEach((t, i) => {
       _m.compose(_p.set(t[0], t[1], t[2]), _q.setFromAxisAngle(UP, t[4]), _s.setScalar(t[3])); im.setMatrixAt(i, _m);
       _c1.setRGB(1, 0.82 + t[5] * 0.18, 0.9 + t[5] * 0.1); im.setColorAt(i, _c1);
     });
-    root.add(im);
+    addCells(im, light);
   }
 
   // vines (instanced, 3 length classes)
@@ -840,13 +864,14 @@ void main(){ vec2 p = (vUv - 0.5) * 2.0;
         const y = -(i + 0.5) / n * L, side = i % 2 ? 1 : -1; const c = rnd() < 0.12 ? pick([PAL.pink, PAL.pinkL]) : pick([PAL.gA, PAL.gB, 0x7dc46a, 0x9bd86a]);
         bk.add(leaf, grad(y - 0.3, new THREE.Color(c).multiplyScalar(0.8).getHex(), y + 0.3, c), { x: side * 0.16, y, z: rr(-0.05, 0.05), sx: 0.3, sy: 0.09, sz: rr(0.45, 0.7), rz: side * rr(0.3, 0.9), ry: rr(-0.8, 0.8) });
       }
-      const g = mergeGeometries(bk.geos, false);
+      const lk = new Bucket(); bk.geos.forEach((x, i) => { if (!i || i % 2) { lk.geos.push(x); if (i) { const P = x.attributes.position, c = new THREE.Vector3(); for (let k = 0; k < P.count; k++) c.add(_p.fromBufferAttribute(P, k)); c.divideScalar(P.count); const y = x.clone(), Q = y.attributes.position; for (let k = 0; k < Q.count; k++) { _p.fromBufferAttribute(Q, k).sub(c).multiplyScalar(1.45).add(c); Q.setXYZ(k, _p.x, _p.y, _p.z); } lk.geos[lk.geos.length - 1] = y; } } }); // every other leaf, half as big again
+      const g = mergeGeometries(bk.geos, false), light = mergeGeometries(lk.geos, false);
       const im = new THREE.InstancedMesh(g, matVine, vineList[vi].length); im.frustumCulled = false;
       vineList[vi].forEach((v, i) => {
         _m.compose(_p.set(v[0], v[1], v[2]), _q.setFromAxisAngle(UP, v[4]), _s.set(1, 1, 1).multiplyScalar(v[3])); im.setMatrixAt(i, _m);
         const t = rnd(); _c1.setRGB(1, 1, 0.95 + t * 0.05); im.setColorAt(i, _c1);
       });
-      root.add(im);
+      addCells(im, light);
     });
   }
 

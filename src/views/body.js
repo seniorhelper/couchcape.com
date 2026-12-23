@@ -3,7 +3,7 @@
 // shoulder estimated from the head and the tracked wrist; the hand's own direction votes on where the elbow goes, which keeps it natural.
 import * as THREE from 'three';
 import { patchSuit, SKIN_FX } from './suitmat.js';
-import { paintSuit, uvIn, BADGE_R } from './suitatlas.js';
+import { paintSuitAsync, suitTextures, uvIn, BADGE_R } from './suitatlas.js';
 import { bodyStyle } from './styles.js';
 import { Cape } from './cape.js';
 
@@ -162,14 +162,34 @@ export class HeroBody {
     this.sx = new Float32Array(NS * 3); this.sl = new Float32Array(NS).fill(0);
     this.sun = null;
   }
+  /** start painting a hero's suit before it is needed (hero select, the moment you look at someone) */
+  prepare(id) {
+    if (this.job && this.job.id === id) return this.job; if (this.id === id && this.mesh) return null;
+    const S = bodyStyle(id), job = this.job = { id, S, px: null, geo: null }; paintSuitAsync(S, ATLAS).then((px) => { job.px = px; if (this.id === id && !this.mesh) this.dress(job); }).catch((e) => console.warn('suit paint', e)); return job;
+  }
+  /** one small step per frame while you are still choosing: sew the painted suit, send its pictures to the graphics chip, compile its shaders. true = all ready */
+  // (leaving the hero stage turns the sun's shadow off, which gives every material a new shader: those are compiled here too)
+  warm(id, renderer, camera, gfx) {
+    if (this.id === id && this.mesh) { const a = this.atlas, k = this.warmed || 0; if (k > 3) return true; this.warmed = k + 1; if (k < 3) renderer.initTexture(k === 0 ? a.map : k === 1 ? a.normalMap : a.ormMap); else { const v = this.group.visible, st = gfx && gfx.setHeroStageVisible; this.group.visible = true; if (st) st(false); renderer.compile(this.sceneWarm ? this.group : this.scene, camera, this.scene); if (st) st(true); this.group.visible = v; this.sceneWarm = true; } return false; }
+    const job = this.job; if (!job || job.id !== id) { this.prepare(id); return false; } if (!job.px) return false; this.strip(); this.id = id; this.dress(job); return false;
+  }
+  /** the suit appears as soon as it is painted; nothing here waits for it */
   setHero(id) {
-    if (this.id === id && this.mesh) return; this.id = id; const S = this.S = bodyStyle(id);
-    if (this.mesh) { this.group.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.atlas.dispose(); } if (this.cape) { this.cape.dispose(); this.cape = null; }
-    const fx = SKIN_FX[id] || 'none', slime = fx === 'slime'; this.atlas = paintSuit(S, ATLAS);
+    if (this.id === id && (this.mesh || (this.job && this.job.id === id))) return; this.strip(); this.id = id; const job = this.prepare(id); if (job.px) this.dress(job);
+  }
+  strip() {
+    if (this.mesh) { this.group.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.atlas.dispose(); this.mesh = null; } if (this.cape) { this.cape.dispose(); this.cape = null; }
+  }
+  setCape(css) { this.capeHex = css ? new THREE.Color(css).getHex() : null; if (this.S && this.cape) { this.cape.dispose(); this.cape = null; this.hangCape(); } }
+  hangCape() { let S = this.S; if (!S.cape) return; if (this.capeHex) S = { ...S, cape: [this.capeHex, S.cape[0]], cape2: 0xfff1c0 }; this.cape = new Cape(S); this.group.add(this.cape.mesh); this.scene.add(this.cape.shadow); }
+  dress(job) {
+    const id = job.id, S = this.S = job.S; if (this.job === job) this.job = null;
+    this.strip();
+    const fx = SKIN_FX[id] || 'none', slime = fx === 'slime'; this.atlas = suitTextures(job.px);
     const m = new THREE.MeshStandardMaterial({ map: this.atlas.map, normalMap: this.atlas.normalMap, roughnessMap: this.atlas.ormMap, metalnessMap: this.atlas.ormMap, roughness: 1, metalness: 1, vertexColors: true, envMapIntensity: slime ? 1.3 : 1.05 });
     patchSuit(m, { kind: 'atlas', fx, bump: slime ? 0 : 0.00026, wear: 0.6, rim: S.glow, rimK: 0.13, glow: S.glow });
     this.mesh = new THREE.SkinnedMesh(buildGeometry(S), m); this.mesh.bindMode = THREE.DetachedBindMode; this.mesh.bind(this.skel, new THREE.Matrix4()); this.mesh.frustumCulled = false; this.mesh.name = 'heroSuit'; this.mesh.renderOrder = slime ? 1 : 0; this.group.add(this.mesh);
-    if (S.cape) { this.cape = new Cape(S); this.group.add(this.cape.mesh); this.scene.add(this.cape.shadow); }
+    this.hangCape(); this.yaw = null; this.warmed = 0;
     this.shoulder = 0.176 * S.w * (S.f ? 0.9 : 1); this.stretch = id === 'boing' ? 1.9 : id === 'gloop' ? 1.6 : 1.14;
   }
   setVisible(v) { this.group.visible = v; if (!v && this.cape) { this.cape.shadow.visible = false; this.cape.fresh = true; } if (!v) this.yaw = null; }

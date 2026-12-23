@@ -4,6 +4,7 @@
 // so states (idle / wave / help / cheer / ride) cost zero allocations per frame.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { paintGlass, fitText } from '../menu.js';
 
 const PI = Math.PI;
 const _c = new THREE.Color();
@@ -45,7 +46,8 @@ export const ROSTER = {
   dana:   { name: 'Officer Dana',  age: 'adult', build: 'avg',   skin: 3, hair: 'black',  style: 'bun',   top: 0, bottom: 0, hat: 0 },
   marlo:  { name: 'Captain Marlo', age: 'adult', build: 'broad', skin: 2, hair: 'grey',   style: 'short', top: 0, bottom: 1, hat: 1, beard: true },
   tenzin: { name: 'Ranger Tenzin', age: 'adult', build: 'avg',   skin: 3, hair: 'black',  style: 'crop',  top: 1, bottom: 4, hat: 4, backpack: 0 },
-  nova:   { name: 'Commander Nova', age: 'adult', build: 'slim', skin: 4, hair: 'black',  style: 'puffs', top: 0, bottom: 0, scarf: 1 }
+  nova:   { name: 'Commander Nova', age: 'adult', build: 'slim', skin: 4, hair: 'black',  style: 'puffs', top: 0, bottom: 0, scarf: 1 },
+  cora:   { name: 'Deckhand Cora', age: 'adult', build: 'slim',  skin: 3, hair: 'auburn', style: 'pony',  top: 0, bottom: 1 }
 };
 export const ROSTER_IDS = Object.keys(ROSTER);
 
@@ -262,7 +264,7 @@ export class Citizen {
     this.mat = citizenMaterial();
     const u = this.mat.userData.u; u.uPivL.value.copy(b.piv.L); u.uPivR.value.copy(b.piv.R); u.uPivH.value.copy(b.piv.H);
     this.u = u; this.seated = b.seated; this.height = b.height;
-    this.root = new THREE.Group();
+    this.root = new THREE.Group(); this.root.userData.person = true; // powers never fire at people
     this.body = new THREE.Mesh(b.geo, this.mat); this.root.add(this.body);
     this.proxy = new THREE.Mesh(proxyGeo, proxyMat); this.proxy.scale.set(1, b.height / 1.8, 1); this.root.add(this.proxy);
     this.root.scale.setScalar(scale);
@@ -296,14 +298,78 @@ export class Citizen {
   dispose() { if (this.root.parent) this.root.parent.remove(this.root); this.mat.dispose(); }
 }
 
-// Speech sign ("Help!") — one sprite, canvas text, bright and readable
-export function makeSign(text, color = '#ff4f8b', w = 512) {
+// ---------------------------------------------------------------- real people (Big City, Open Ocean, High Peaks, Low Orbit)
+// Those worlds are photographic, so their mission characters come from art/people.js (or the suited astronaut of Low Orbit).
+// Same small API as Citizen. If that art cannot load, the stylised figure steps in, so a mission never loses its giver.
+const REAL = new Set(['metro', 'ocean', 'summit', 'orbit']);
+export const isRealistic = world => REAL.has(world);
+const CAST = {
+  dana:   { seed: 214, sex: 'female', age: 38, outfit: 'inspector' },
+  marlo:  { seed: 77,  sex: 'male',   age: 61, outfit: 'sweater-slacks', facialHair: 'beard' },
+  cora:   { seed: 131, sex: 'female', age: 27, outfit: 'casual-hoodie' },
+  tenzin: { seed: 58,  sex: 'male',   age: 41, outfit: 'rancher' },
+  hollis: { seed: 309, sex: 'male',   age: 57, outfit: 'construction' },
+  kai:    { seed: 402, sex: 'male',   age: 29, outfit: 'casual-tee-jeans' },
+  ines:   { seed: 87,  sex: 'female', age: 33, outfit: 'casual-hoodie' },
+  bram:   { seed: 512, sex: 'male',   age: 45, outfit: 'casual-shirt-chinos' },
+  ezra:   { seed: 640, sex: 'male',   age: 10, outfit: 'school-kid' }
+};
+const SUIT = { nova: 0xb8402c, ines: 0x2f62a8, kai: 0x3a7a4c }, ready = new Map(); // finished figures are kept and used again
+let artP = null, suitP = null;
+const peopleArt = () => (artP ||= import('./people.js').catch(e => { console.info('people art not available, using the simple figure', e && e.message); artP = null; return null; }));
+const suitArt = () => (suitP ||= import('../levels/orbit/craft.js').catch(e => { console.info('suit art not available', e && e.message); suitP = null; return null; }));
+/** Start loading early so the giver is ready when you arrive. */
+export function warmPeople(world) { if (world === 'orbit') suitArt(); else if (REAL.has(world)) peopleArt(); }
+let shadowMat = null;
+function contactShadow() {
+  if (!shadowMat) { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 2, 32, 32, 31); r.addColorStop(0, 'rgba(0,0,0,.6)'); r.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); shadowMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }); }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.75).rotateX(-PI / 2), shadowMat); m.position.y = 0.015; return m;
+}
+
+// open shade: a little of the sky's bounce light, so a face never goes black against a low sun
+const BOUNCE = { metro: 0.6, ocean: 0.95, summit: 0.7 };
+function fill(p, world) { p.group.traverse(o => { const m = o.isMesh && o.material; if (!m || !m.emissive || !m.map || o.userData.filled) return; o.userData.filled = true; m.emissiveMap = m.map; m.emissive.setRGB(0.88, 0.95, 1.05); m.emissiveIntensity = BOUNCE[world] || 0.3; m.needsUpdate = true; }); }
+export class RealCitizen {
+  constructor(id, palette = 'metro', world = palette) {
+    const spec = ROSTER[id] || {}; this.id = id; this.name = spec.name || 'Citizen'; this.world = world; this.real = true;
+    this.suit = world === 'orbit'; this.height = this.suit ? 1.95 : spec.age === 'kid' ? 1.4 : 1.74; this.state = 'idle'; this.shown = ''; this.t = Math.random() * 10; this.act = 0; this.face = null; this.gone = false; this.p = null;
+    this.root = new THREE.Group(); this.root.userData.person = true;
+    this.proxy = new THREE.Mesh(proxyGeo, proxyMat); this.root.add(this.proxy);
+    const simple = () => { if (this.gone) return; const c = new Citizen(id, palette); c.root.remove(c.proxy); this.stand = c; c.setState(this.state); this.root.add(c.root); };
+    const key = (this.suit ? 's:' : 'p:') + id, kept = ready.get(key);
+    const use = p => { if (this.gone) { ready.set(key, p); return; } this.p = p; this.key = key; this.root.add(p.group); if (!this.suit) { this.height = p.height || this.height; if (p.walking) p.stop(); fill(p, world); } };
+    if (!this.suit) this.root.add(contactShadow());
+    if (kept) { ready.delete(key); use(kept); }
+    else if (this.suit) suitArt().then(m => { if (!m || !m.astronaut) return simple(); const g = new THREE.Group(), a = m.astronaut(SUIT[id] || 0xc9a13a); a.position.y = 0.98; g.add(a); use({ group: g, body: a }); }).catch(e => { console.warn('suited giver', e); simple(); });
+    else peopleArt().then(m => { if (!m || !m.makePerson) return simple(); use(m.makePerson(Object.assign({ detail: 'hero' }, CAST[id] || { seed: 900 + id.length * 7 + id.charCodeAt(0) }))); }).catch(e => { console.warn('real giver', e); simple(); });
+  }
+  setState(s) { this.state = s; if (this.stand) this.stand.setState(s); }
+  lookAt(v) { this.face = v; }
+  update(dt) {
+    const t = (this.t += dt), p = this.p, r = this.root;
+    if (this.stand) this.stand.update(dt);
+    if (this.face) { const dx = this.face.x - r.position.x, dz = this.face.z - r.position.z; let d = Math.atan2(dx, dz) - r.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); r.rotation.y += d * Math.min(1, dt * 3); }
+    if (!p) return;
+    if (this.suit) { const k = this.state === 'cheer' ? 1 : 0; p.body.position.y = 0.98 + Math.sin(t * 0.8) * 0.07; p.body.rotation.set(Math.sin(t * 0.5) * 0.07, Math.sin(t * 0.33) * 0.16, Math.sin(t * (0.6 + k * 2)) * (0.08 + k * 0.12)); return; }
+    if (this.shown !== this.state) { this.shown = this.state; this.act = 0; p.worry(this.state === 'help'); if (this.state === 'idle' || this.state === 'ride') p.setPose('idle'); }
+    this.act -= dt;
+    if (this.act <= 0) { if (this.state === 'cheer') { this.act = 4.2; p.cheer(4); } else if (this.state === 'wave' || this.state === 'help') { this.act = 4.6; p.wave(); } else this.act = 9; }
+    if (this.face) p.lookAt(this.face); p.update(dt, t);
+  }
+  dispose() { this.gone = true; if (this.root.parent) this.root.parent.remove(this.root); if (this.stand) this.stand.dispose(); if (this.p) { this.root.remove(this.p.group); ready.set(this.key, this.p); this.p = null; } }
+}
+/** The right kind of person for a world. */
+export function makeCharacter(id, palette, world) { return REAL.has(world) ? new RealCitizen(id, palette, world) : new Citizen(id, palette); }
+
+// Speech label ("Help!"): one sprite in the dark glass style of the HUD. Short text (a number) gets a square one.
+export function makeSign(text, color = '#7cf4ff', w = 512) {
+  text = String(text); if (text.length < 3) w = 128;
   const c = document.createElement('canvas'); c.width = w; c.height = 128; const g = c.getContext('2d');
-  g.fillStyle = '#ffffff'; g.fillRect(4, 4, w - 8, 104); g.strokeStyle = color; g.lineWidth = 8; g.strokeRect(8, 8, w - 16, 96);
-  g.beginPath(); g.moveTo(w / 2 - 18, 108); g.lineTo(w / 2, 126); g.lineTo(w / 2 + 18, 108); g.fillStyle = color; g.fill();
-  g.fillStyle = '#10213a'; g.font = '800 54px Inter, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, 58);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: true, fog: false, toneMapped: false }));
+  g.fillStyle = color; g.beginPath(); g.moveTo(w / 2 - 15, 104); g.lineTo(w / 2, 125); g.lineTo(w / 2 + 15, 104); g.fill();
+  paintGlass(g, w, 112, color, { r: 40, pad: 8, glow: 8, line: 4, alpha: 0.92 });
+  g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle'; fitText(g, text, w / 2, 58, w - 60, 52, 800);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: true, depthWrite: false, transparent: true, fog: false, toneMapped: false }));
   s.scale.set(w / 128 * 0.42, 0.42, 1); s.renderOrder = 5;
   s.userData.dispose = () => { t.dispose(); s.material.dispose(); };
   return s;

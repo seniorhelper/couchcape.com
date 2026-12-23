@@ -282,7 +282,7 @@ export class HandShape {
 // ---------- PART 4: the 16 gestures ----------
 // emit(name, data): vectors in data are plain {x,y,z} in the joints' space; init() turns them into world vectors.
 const newHand = () => ({ busy: '', lock: 0, wingT: 0, boostPose: false, pushPose: false, pushT: 0, push: false, pushOn: 0, cup: false, cupT: 0, cupWait: 0, flipT: 0, cupFist: 0, beam: false, beamT: 0, beamOn: 0, beamCool: 0,
-  fistOn: false, fistT: 0, needOpen: false, punchAt: -9, punchMax: 0, armed: true, loadT: 0, loadedAt: -9, flickCool: 0, fistAt: -9, pinchOn: false, pinchHeld: false, pinchT0: 0, mid: false, ring: false,
+  fistOn: false, fistT: 0, needOpen: false, punchAt: -9, punchMax: 0, armed: true, loadT: 0, loadedAt: -9, flickCool: 0, fistAt: -9, pinchOn: false, pinchHeld: false, pinchT0: 0, ring: false,
   brakeT: 0, burstT: 0, burstAt: -9, wigLo: [0, 0, 0, 0], wigHi: [0, 0, 0, 0], wigDir: [0, 0, 0, 0], wigN: [0, 0, 0, 0], wigT: 0, patY: 0, patAt: -9, patFast: false, lastX: 0, flips: 0, lastSign: 0, waveT: 0, ahead: 0, side: 0, below: 0 });
 
 export class GestureEngine {
@@ -505,17 +505,19 @@ export class GestureEngine {
     const clear = H.wigT > G.wiggleWindow * 0.6; if (n >= 2) this.sig(i, 'slime', s, o);
     if (n >= 2 || clear) for (let f = 0; f < 4; f++) { H.wigN[f] = 0; H.wigDir[f] = 0; H.wigLo[f] = H.wigHi[f] = s.bends[f]; }
   }
+  raised(H) { const X = this.T.shield; return H.below > X.below[0] && H.below < X.below[1] && H.ahead > X.ahead - (this.shield ? 0.06 : 0); }
+  dropping(s, H, gs, headY) { const G = this.T.slam; return s.tracked && s.fist && H.busy !== 'wing' && -s.peak.y > G.speed * gs && headY - s.highest(G.lookBack) < G.startBelow; }
   // 14 KNUCKLE WALL, 15 GROUND SLAM, 16 strength: Knuckle Bump
   two(S, dt, o, gs, gh, head) {
     const T = this.T, a = S[0], b = S[1], A = this.h[0], B = this.h[1], hold = o.holding && (o.holding[0] || o.holding[1]);
     const wingFist = A.busy === 'wing' || B.busy === 'wing', fists = a.tracked && b.tracked && a.fist && b.fist && !A.needOpen && !B.needOpen && !wingFist && !hold, gap = fists ? dist(a.knuckle, b.knuckle) : 9;
-    const X = T.shield, up = H => H.below > X.below[0] && H.below < X.below[1] && H.ahead > X.ahead - (this.shield ? 0.06 : 0);
-    let want = fists && up(A) && up(B) && gap > X.gap[0] && gap < (this.shield ? X.gapOff : X.gap[1]) && a.speed < X.speed * (this.shield ? 2 : 1) && b.speed < X.speed * (this.shield ? 2 : 1), need = X.hold;
-    if (o.oneHand && !want) for (let i = 0; i < 2; i++) { const H = this.h[i]; if (S[i].tracked && S[i].fist && H.busy === 'fist' && !(o.holding && o.holding[i]) && up(H) && Math.abs(H.side) < 0.15 && S[i].speed < X.speed) { want = true; need = 0.5; } }
+    const X = T.shield;
+    let want = fists && this.raised(A) && this.raised(B) && gap > X.gap[0] && gap < (this.shield ? X.gapOff : X.gap[1]) && a.speed < X.speed * (this.shield ? 2 : 1) && b.speed < X.speed * (this.shield ? 2 : 1), need = X.hold;
+    if (o.oneHand && !want) for (let i = 0; i < 2; i++) { const H = this.h[i]; if (S[i].tracked && S[i].fist && H.busy === 'fist' && !(o.holding && o.holding[i]) && this.raised(H) && Math.abs(H.side) < 0.15 && S[i].speed < X.speed) { want = true; need = 0.5; } }
     if (want) { this.shieldT += dt; if (!this.shield && this.shieldT > need * gh) this.setShield(true); } else { this.shieldT = 0; this.setShield(false); }
     // both fists drop together; fires on speed, before the hands reach the lap where the cameras lose them
     if (this.slamCool <= 0) {
-      const G = T.slam, down = (s, H) => s.tracked && s.fist && H.busy !== 'wing' && -s.peak.y > G.speed * gs && head.y - s.highest(G.lookBack) < G.startBelow, d0 = down(a, A), d1 = down(b, B);
+      const G = T.slam, d0 = this.dropping(a, A, gs, head.y), d1 = this.dropping(b, B, gs, head.y);
       if (!hold && ((d0 && d1) || (o.oneHand && (d0 || d1)))) { this.slamCool = G.cool; this.setShield(false); this.emit('quake', {}); }
     }
     if (fists && o.sigs && o.sigs.has('strength')) {
@@ -524,15 +526,15 @@ export class GestureEngine {
       if (this.bumpArmed && gap < T.sig.bumpGap && closing > T.sig.bumpSpeed * gs) { this.bumpArmed = false; this.sig(1, 'strength', b, o); }
     }
   }
-  // small signs the game already had: thumb + middle (menu), thumb + ring (view), wave, cape spread
+  // small signs the game already had: thumb + ring (view), wave, cape spread
   legacy(S, dt, head) {
     const P = this.T.ringPinch;
     for (let i = 0; i < 2; i++) {
-      const s = S[i], H = this.h[i]; if (!s.tracked) { H.mid = H.ring = false; H.flips = 0; continue; }
+      const s = S[i], H = this.h[i]; if (!s.tracked) { H.ring = false; H.flips = 0; continue; }
       const facing = ((head.x - s.c.x) * s.palm.x + (head.y - s.c.y) * s.palm.y + (head.z - s.c.z) * s.palm.z) / (Math.hypot(head.x - s.c.x, head.y - s.c.y, head.z - s.c.z) || 1) > this.T.five.palmFacing;
-      const ok = !s.fist && !s.pinch && (this.free(i) || H.mid || H.ring), mid = ok && (H.mid ? s.dMiddle < P.off : !facing && s.dMiddle < P.on && s.dIndex > 0.03), ring = ok && !mid && (H.ring ? s.dRing < P.off : !facing && s.dRing < P.on && s.dMiddle > 0.03);
-      if (mid && !H.mid) this.emit(this.o.menuOpen ? 'back' : 'menu', null); if (ring && !H.ring) this.emit('pinchRing', { i });
-      H.mid = mid; H.ring = ring;
+      const ok = !s.fist && !s.pinch && (this.free(i) || H.ring), ring = ok && (H.ring ? s.dRing < P.off : !facing && s.dRing < P.on && s.dMiddle > 0.03);
+      if (ring && !H.ring) this.emit('pinchRing', { i });
+      H.ring = ring;
       // wave: an open raised hand swinging side to side
       const up = s.open && s.pos.y > head.y - 0.15, vx = s.pos.x - H.lastX; H.lastX = s.pos.x; H.waveT += dt;
       if (up && Math.abs(vx) > 0.004) { const g = Math.sign(vx); if (H.lastSign && g !== H.lastSign) { H.flips++; H.waveT = 0; } H.lastSign = g; }
@@ -564,7 +566,7 @@ export function init(ctx) {
   function out(name, d) {
     if (name === 'exitProgress') { showHeart(d.p); lastProgress = d.p; school.event(name, d); bus.emit(name, d); return; }
     if (name === 'recenterProgress') { watch.fill(d.p); return; }
-    if (name === 'lookDown') { if (settings.handsFree || !hands.anyTracked()) gazeButton(true); return; }
+    if (name === 'lookDown') { if (settings.handsFree || settings.oneHand || !hands.state[0].tracked || !hands.state[1].tracked) gazeButton(true); return; } // one hand, or none, cannot tap a watch
     stats[name] = (stats[name] || 0) + 1;
     if (d) { if (d.vel) d.vel = toDir(d.vel); if (d.dir) d.dir = toDir(d.dir); if (d.pos) d.pos = toPos(d.pos); if ((name === 'pinch' || name === 'pinchEnd') && !d.hand) d.hand = hands.state[d.i].handed || (d.i ? 'right' : 'left'); }
     if (name === 'menu' || name === 'back' || name === 'recenter') { watch.flash(); if (name === 'recenter') sfx('container', 'select'); }
@@ -595,7 +597,7 @@ export function init(ctx) {
     if (SIGS[h] && (z || has(h + ':special'))) m.push('sig:' + SIGS[h]);
     return m;
   }
-  menus.signCards = () => unlockedMoves().filter(id => MOVES[id]).map(id => ({ id, name: MOVES[id].name, hint: MOVES[id].hint, icon: MOVES[id].icon }));
+  menus.sys = ctx.sys; menus.signCards = () => unlockedMoves().filter(id => MOVES[id]).map(id => ({ id, name: MOVES[id].name, hint: MOVES[id].hint, icon: MOVES[id].icon }));
   way.schoolTile = true;
 
   // ----- things you see -----
@@ -620,7 +622,7 @@ export function init(ctx) {
     return {
       group: g, halo, fill(p) { ring.visible = p > 0; setFill(ring, p); }, flash() { pop = 1; },
       update(dt, t) {
-        const i = settings.lefty ? 1 : 0, st = hands.state[i], w = st.tracked && hands.hands[i].joints?.wrist; g.visible = !!w; if (!w) return;
+        const i = settings.lefty ? 1 : 0, st = hands.state[i], w = ctx.sys.views?.handVisible !== false && st.tracked && hands.hands[i].joints?.wrist; g.visible = !!w; if (!w) return;
         const W = TUNING.watch, o = hands.state[1 - i], near = o.tracked ? clamp(1 - (o.tip.distanceTo(st.pos) - 0.05) / 0.2, 0, 1) : 0; pop = Math.max(0, pop - dt * 2.5);
         off.makeTranslation(0, W.up, W.back); g.matrix.multiplyMatrices(w.matrix, off); g.matrixWorldNeedsUpdate = true;
         const calm = settings.reduceEffects ? 0 : 1; halo.material.opacity = 0.3 + 0.08 * calm * Math.sin(t * 2.2) + near * 0.4 + pop * 0.3; halo.scale.setScalar(1 + near * 0.35 + pop * 0.6);
@@ -640,7 +642,7 @@ export function init(ctx) {
   function showHeart(p) {
     if (p <= 0) { heart.visible = false; lastTick = 0; return; }
     if (!heart.visible) { _f.set(0, -0.12, -0.75).applyQuaternion(camera.quaternion); heart.position.copy(camera.position).add(_f); }
-    heart.visible = true; setFill(hFill, p); const k = Math.floor(p * 6); if (k > lastTick) { lastTick = k; sfx('tick', 'select'); }
+    heart.visible = true; setFill(hFill, p); const k = Math.floor(p * 6); if (k > lastTick) { lastTick = k; try { if (ctx.SFX.tick) ctx.SFX.tick(null, 1, p); else ctx.SFX.select(); } catch (e) {} }
   }
 
   // Wing Hand: a glyph under the hand that banks with it, a ring where neutral is, and the cruise ring
@@ -660,8 +662,8 @@ export function init(ctx) {
     g.strokeStyle = '#7cf4ff'; g.lineCap = 'round'; g.lineWidth = 12; for (const y of [76, 102, 128]) { g.beginPath(); g.moveTo(92, y); g.lineTo(146, y); g.stroke(); }
     g.fillStyle = '#fff'; g.font = '700 74px Inter, system-ui, sans-serif'; g.textBaseline = 'middle'; g.fillText('Menu', 190, 106); }, 205) }));
   gazeBtn.renderOrder = 998; gazeBtn.visible = false; gazeBtn.userData = { gazeable: true, dwell: true, dwellTime: 0.8, sys: 'gestures', gesture: 'menu', lift: true }; seat.add(gazeBtn);
-  const gazeList = [], NONE = []; let gazeT = 0;
-  function gazeButton(show) { if (show && !gazeBtn.visible) { _f.set(0, 0, -1).applyQuaternion(camera.quaternion); gazeBtn.position.copy(camera.position).addScaledVector(_f, 0.9); gazeBtn.lookAt(camera.getWorldPosition(new V())); gazeT = 6; } gazeBtn.visible = show; }
+  const gazeList = [], NONE = [], _g = new V(); let gazeT = 0;
+  function gazeButton(show) { if (show && !gazeBtn.visible) { _f.set(0, 0, -1).applyQuaternion(camera.quaternion); gazeBtn.position.copy(camera.position).addScaledVector(_f, 0.9); gazeBtn.lookAt(camera.getWorldPosition(_g)); gazeT = 6; } gazeBtn.visible = show; }
 
   // ----- desktop and QA simulation -----
   const sim = [{}, {}], timers = []; let simWing = false; const keys = {};
@@ -716,7 +718,7 @@ export function init(ctx) {
     return false;
   }
   function always(dt, t) {
-    const st = ctx.getState(), P = ctx.sys.powers, playing = st === 'play' || st === 'won', panel = menus.group.visible || way.open || ctx.choice?.group.visible || !!ctx.sys.worldselect?.isOpen?.() || !!ctx.sys.views?.isOpen?.();
+    const st = ctx.getState(), P = ctx.sys.powers, playing = st === 'play' || st === 'won', panel = menus.group.visible || way.open || ctx.choice?.group.visible || !!ctx.sys.worldselect?.isOpen?.() || !!ctx.sys.views?.isOpen?.(), lesson = panel || !!ctx.sys.views?.arena?.open;
     const ay = 2 * (camera.quaternion.w * camera.quaternion.y + camera.quaternion.x * camera.quaternion.z);
     _f.set(0, 0, -1).applyQuaternion(camera.quaternion); head.x = camera.position.x; head.y = camera.position.y; head.z = camera.position.z; head.fx = _f.x; head.fy = _f.y; head.fz = _f.z; head.pitch = Math.asin(clamp(_f.y, -1, 1));
     if (Math.abs(_f.y) < 0.96) head.yaw = Math.atan2(-_f.x, -_f.z); else if (engine.bodyYaw === null) head.yaw = ay; // straight up or down: keep the last heading
@@ -740,11 +742,12 @@ export function init(ctx) {
     const desk = ctx.isDesk() && o.wingOK && !simWing; flight.keyTurn = desk ? (keys.KeyE || keys.ArrowRight ? 1 : 0) - (keys.KeyQ || keys.ArrowLeft ? 1 : 0) : 0; flight.keyClimb = desk ? (keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0) : 0;
     if (!!flight.cruise !== wasCruise) { wasCruise = !!flight.cruise; if (wasCruise) sfx('spark', 'select'); bus.emit('cruise', { on: wasCruise }); school.event('cruise', { on: wasCruise }); }
     // slow places (indoors, forest paths) and the ground
-    if (playing) { const b = ctx.getBuilt(); camera.getWorldPosition(_w); flight.zoneCap = slowHere(b, _w) ? 1.6 : Infinity; let g = null; if (b && b.groundAt) { try { g = b.groundAt(_w.x, _w.z, _w.y); } catch (e) {} } flight.groundY = Number.isFinite(g) ? g : null; }
+    if (playing) { const b = ctx.getBuilt(); camera.getWorldPosition(_w); flight.zoneCap = slowHere(b, _w) ? 1.6 : Infinity; let g = null; if (b && b.groundAt) { try { g = b.groundAt(_w.x, _w.z, _w.y); } catch (e) {} } flight.groundY = Number.isFinite(g) ? g : null; flight.ownsGround = !!(b && b.ownsGround); }
     watch.update(dt, t); showWing(dt);
     if (heart.visible) heart.lookAt(camera.getWorldPosition(_w));
     if (gazeBtn.visible && ((gazeT -= dt) <= 0 || o.menuOpen)) gazeButton(false);
-    school.update(dt, t, panel, playing);
+    school.update(dt, t, lesson, playing);
+    if (ctx.hud) ctx.hud.slot = panel || st === 'select' ? 'under' : ctx.sys.views?.arena?.open || ctx.sys.views?.toy ? 'high' : 'low';
   }
 
   on('teach', id => { menus.close(); way.hide(); school.start(id || 'core'); });

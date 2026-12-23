@@ -2,11 +2,12 @@
 // Forest at walking pace, and work for a hero: stop an avalanche, bring climbers home, carry a stuck cable car, switch off
 // the robot loggers and replant, free a stream. Everything is original and made in code; ./summit/art holds its own baked pictures.
 import * as THREE from 'three';
-import { FOREST, LAKE, CAMP, HUT } from './summit/noise.js';
+import { FOREST, LAKE, CAMP, HUT, streamX } from './summit/noise.js';
 import { makeEnv } from './summit/light.js';
 import { makeArt } from './summit/art.js';
 import { makeLand } from './summit/terrain.js';
 import { makeForest } from './summit/forest.js';
+import { dressForest } from './summit/dress.js';
 import { makePuffs } from './summit/kit.js';
 import { makeSites, CABLE } from './summit/sites.js';
 import { makeDeer, makeEagle, makeBirds, makeSong } from './summit/life.js';
@@ -28,6 +29,9 @@ export const LEVEL = {
     const sites = makeSites(ctx, U, pic, land, forest, offset, puffs, H); root.add(sites.root);
     const spotFor = (x, z) => { for (let k = 0; k < 60; k++) { const a = k * 2.4, d = Math.sqrt(k) * 1.6, X = x + Math.cos(a) * d, Z = z + Math.sin(a) * d; if (forest.free(X, Z, 1.8)) return new THREE.Vector3(X, land.height(X, Z), Z); } return new THREE.Vector3(x, land.height(x, z), z); };
     const deer = [makeDeer(U, pic, land, forest, true, spotFor(forest.trail(170) + 12, 158)), makeDeer(U, pic, land, forest, false, spotFor(forest.trail(120) + 15, 116))], eagle = makeEagle(U, pic, land), birds = makeBirds(U, land), song = makeSong(ctx.getAudio || (() => audio && audio.getCtx && audio.getCtx())); let audio = null; import('../audio.js').then(m => { audio = m; }).catch(() => {}); root.add(deer[0].mesh, deer[1].mesh, eagle.obj, birds.mesh);
+    // close-up pieces beside the trail (kept off the path itself and out from under the trees)
+    const place = { stump: [], log_fallen: [], fern: [] }; { let sd = 77; const rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647, put = (k, n, lo, hi, room, f) => { for (let t = 0; place[k].length < n && t < n * 40; t++) { const z = 40 + rr() * 200, side = rr() < 0.5 ? -1 : 1, x = forest.trail(z) + side * (lo + rr() * (hi - lo)); if (Math.hypot(x - FOREST.x, z - FOREST.z) > FOREST.r - 8 || !forest.free(x, z, room) || Math.abs(x - streamX(z)) < 5) continue; place[k].push([x, z, rr() * 6.283, ...f()]); } }; put('stump', 9, 3, 9, 1.2, () => [0.85 + rr() * 0.4, 0.04]); put('log_fallen', 7, 4, 11, 1.6, () => [1 + rr() * 0.5, 0.06]); put('fern', 70, 1.8, 9, 0.5, () => [0.7 + rr() * 0.6, 0.02]); }
+    const dress = dressForest(root, forest, land, place);
     // pictures: the baked set, or painted here if they cannot be fetched
     let bake = 0; if (!pic.ready) load(ctx.renderer).catch(e => { console.warn('summit art: painting it here instead', e && e.message); if (!ctx.renderer) { bake = -1; return; } import('./summit/bake.js').then(m => { bake = m; }).catch(() => { bake = -1; }); });
     const W = (x, y, z) => new THREE.Vector3(x + offset.x, y + offset.y, z + offset.z), on = (x, z, h) => W(x, land.height(x, z) + h, z), zone = { name: 'Old Forest', center: W(FOREST.x, land.height(FOREST.x, FOREST.z) + 8, FOREST.z), radius: FOREST.r - 4, slow: true, maxSpeed: 1.8 };
@@ -36,7 +40,7 @@ export const LEVEL = {
       if (!root.visible) return; if (dt > 0.1) dt = 0.1; clock += dt; U.uTime.value = clock; void t;
       if (bake && bake.generate) { const m = bake; bake = 0; safe(() => m.generate(ctx.renderer, U, pic, land, forest)); pic.ready = true; } U.uVeil.value = pic.ready || bake === -1 ? Math.max(0, U.uVeil.value - dt * 1.1) : 1;
       if (ctx.camera) { ctx.camera.getWorldPosition(p); ctx.camera.getWorldDirection(d); } else if (head && head.isVector3) p.copy(head); l.copy(p).sub(offset);
-      const tier = ctx.qTier ? ctx.qTier() : 0; land.update(dt, p, offset); forest.update(dt, p, d, tier); puffs.update(); sites.update(dt, l, d, p); for (let i = 0; i < 2; i++) deer[i].update(dt, l.x, l.y, l.z); eagle.update(dt, l, d, offset);
+      const tier = ctx.qTier ? ctx.qTier() : 0; land.update(dt, p, offset); forest.update(dt, p, d, tier); puffs.update(); dress.update(l); sites.update(dt, l, d, p); for (let i = 0; i < 2; i++) deer[i].update(dt, l.x, l.y, l.z); eagle.update(dt, l, d, offset);
       const fd = Math.hypot(l.x - FOREST.x, l.z - FOREST.z), g = land.height(l.x, l.z); birds.mesh.visible = fd < 420; song.update(dt, Math.max(0, 1 - Math.max(0, fd - 90) / 90) * Math.max(0, 1 - Math.max(0, l.y - g - 12) / 50), eagle.flown > 0 && eagle.obj.visible);
       if (!told.deer && (deer[0].seen || deer[1].seen)) { told.deer = true; H.say('Shh. A deer. Stay still and it will watch you back.', 'Odessa', 5); } if (!told.eagle && eagle.flown > 1) { told.eagle = true; H.say('A golden eagle! Hold your line and it will fly with you.', 'Odessa', 5); }
       // never sink into the mountain: a soft push up from the ground and the lake
@@ -50,7 +54,7 @@ export const LEVEL = {
       miniBoss: { center: on(-150, -190, 9), name: 'Old Rumble', look: 'A mountain-sized robot of ice and granite, with frost breathing from its joints.' },
       plaques: sites.plaques, targets: sites.targets, grabbables: sites.grabbables, gazeTargets: sites.plaques.slice(), people: sites.people, spots: sites.spots, goals, zones: [zone], deer, eagle, land, forest, sites, art: pic, U,
       groundAt(x, z) { const X = x - offset.x, Z = z - offset.z, g = land.height(X, Z), dx = X - LAKE.x, dz = Z - LAKE.z; return offset.y + (dx * dx + dz * dz < (LAKE.r + 4) ** 2 ? Math.max(g, LAKE.y - 0.25) : g); },
-      dispose() { sites.dispose(); land.dispose(); forest.dispose(); puffs.dispose(); for (const x of deer) x.dispose(); eagle.dispose(); birds.dispose(); song.dispose(); if (root.parent) root.parent.remove(root); },
+      dispose() { dress.dispose(); sites.dispose(); land.dispose(); forest.dispose(); puffs.dispose(); for (const x of deer) x.dispose(); eagle.dispose(); birds.dispose(); song.dispose(); if (root.parent) root.parent.remove(root); },
     };
   },
 };

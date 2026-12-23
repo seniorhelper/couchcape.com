@@ -123,7 +123,8 @@ function signCard(r, accent) {
 function navButton(r, accent) { return panel(0.19, 0.07, (g, W, H) => { paintGlass(g, W, H, r.accent || accent, { r: 28, glow: 6, line: 3 }); g.textBaseline = 'middle'; g.fillStyle = '#ffffff'; drawIcon(g, r.icon, r.icon === 'next' ? W - 34 : 36, H / 2, 26, '#ffffff'); g.textAlign = 'center'; fitText(g, r.label, W / 2 + (r.icon === 'next' ? -10 : 12), H / 2 + 2, W - 80, 30); }); }
 
 const COMFORTS = ['comfortable', 'moderate', 'intense'], DIFFS = ['easy', 'medium', 'hard', 'expert'];
-const TITLES = { settings: 'Settings', signs: 'Hand Signs', players: 'Players', pause: 'Paused' };
+const TITLES = { settings: 'Settings', signs: 'Hand Signs', players: 'Players', pause: 'Paused', together: 'Play Together' };
+const CODE_KEYS = 'CFHJKMNPRTWX', CODE_LEN = 4; // the letters a room code can have
 const FALLBACK_SIGNS = [['Watch Tap', 'Tap your wrist: menu'], ['Spark Pinch', 'Look, then pinch'], ['Wing Hand', 'Flat hand low: tilt to fly'], ['Wing Fold', 'Close your wing hand: stop'], ["Hero's Heart", 'Hand on heart 2 s: exit']];
 
 export class Menus {
@@ -131,6 +132,8 @@ export class Menus {
     this.scene = scene; this.camera = camera; this.rig = rig; this.net = net;
     this.group = new THREE.Group(); this.group.visible = false; scene.add(this.group);
     this.items = []; this.extra = []; this.mode = null; this.parent = null; this.page = 0; this.stamp = 0; this.accent = '#7cf4ff';
+    this.sys = null; this.typed = ''; this.joining = false; this.waiting = false; // sys is set by gestures.js
+    bus.on('netStatus', () => { this.waiting = false; this.typed = ''; this.joining = false; if (this.group.visible && this.mode === 'together') this.build(); });
     this.signCards = null; // set by gestures.js: () => [{ id, name, hint, icon }] for the moves this hero has
   }
   setAccent(css) { this.accent = css; }
@@ -156,10 +159,31 @@ export class Menus {
     if (pages > 1) { this.add(navButton({ label: 'Back', icon: 'prev' }, this.accent), -0.21, y, turn(-1)); this.add(navButton({ label: 'More', icon: 'next' }, this.accent), 0.21, y, turn(1)); }
     this.add(navButton({ label: 'Done', icon: 'check', accent: '#ffd84d' }, this.accent), 0, y, () => this.close());
   }
+  /** Play Together: host a room, or tap in a friend's four letters. The code is big so you can read it out loud. */
+  layoutTogether() {
+    const net = this.sys && this.sys.netonline, code = net && net.code, A = this.accent, keys = this.joining && !code && !this.waiting, w = 0.7, h = keys ? 0.74 : 0.56, top = h / 2;
+    const put = (m, y) => { m.position.set(0, y, 0); this.group.add(m); this.extra.push(m); }, back = backing(w, h, A); put(back, 0); back.position.z = -0.012;
+    put(panel(w - 0.06, 0.075, (g, W, H) => { g.textBaseline = 'middle'; g.fillStyle = '#ffffff'; g.shadowColor = A; g.shadowBlur = 16; g.font = `800 50px ${FONT}`; g.fillText('Play Together', 18, H / 2 + 4); }, 996), top - 0.07);
+    const say = (text, y) => put(panel(w - 0.08, 0.06, (g, W, H) => { g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillStyle = '#c4d6f5'; fitText(g, text, W / 2, H / 2, W - 20, 32, 600); }, 996), y);
+    const letters = (text, y) => put(panel(0.5, 0.12, (g, W, H) => { g.textBaseline = 'middle'; g.textAlign = 'center'; for (let i = 0; i < CODE_LEN; i++) { const x = 6 + i * 124; g.fillStyle = 'rgba(6,12,28,0.85)'; g.strokeStyle = text[i] ? A : 'rgba(150,180,230,0.45)'; g.lineWidth = 5; g.beginPath(); g.roundRect(x, 6, 114, H - 12, 22); g.fill(); g.stroke(); if (text[i]) { g.fillStyle = '#ffffff'; g.font = `800 84px ${FONT}`; g.fillText(text[i], x + 57, H / 2 + 5); } } }, 996), y);
+    const row = (r, y) => this.add(button(r, A), 0, y, r.act), foot = -top + 0.075;
+    if (code) {
+      say('Tell your friends this code', top - 0.145); letters(code, top - 0.24); const n = net.players; say(n > 1 ? `${n} heroes are here` : 'Waiting for friends to join', top - 0.335);
+      row({ label: 'Leave room', icon: 'exit', accent: '#ff7fb8', act: () => { net.leave(); } }, top - 0.41);
+    } else if (this.waiting) say('Connecting...', 0.02);
+    else if (keys) {
+      say("Tap in your friend's code", top - 0.14); letters(this.typed, top - 0.23);
+      for (let i = 0; i < CODE_KEYS.length; i++) { const k = CODE_KEYS[i]; this.add(panel(0.092, 0.092, (g, W, H) => { paintGlass(g, W, H, A, { r: 24, glow: 5, line: 3, pad: 6 }); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffffff'; g.font = `800 50px ${FONT}`; g.fillText(k, W / 2, H / 2 + 3); }), -0.2625 + (i % 6) * 0.105, top - 0.36 - Math.floor(i / 6) * 0.105, () => { if (this.typed.length < CODE_LEN) this.typed += k; if (this.typed.length === CODE_LEN) { const c = this.typed; this.typed = ''; this.waiting = !!net.join(c); } }); }
+      this.add(navButton({ label: 'Erase', icon: 'prev' }, A), 0, top - 0.565, () => { this.typed = this.typed.slice(0, -1); });
+    } else { say('Play with friends in their own headsets', top - 0.15); row({ label: 'Host a room', icon: 'people', accent: '#8cff6a', act: () => { this.waiting = !!net.host(); } }, top - 0.24); row({ label: 'Join with a code', icon: 'hand', act: () => { this.joining = true; this.typed = ''; } }, top - 0.334); }
+    this.add(navButton({ label: 'Back', icon: 'prev' }, A), -0.11, foot, () => { if (keys) this.joining = false; else if (this.waiting) { this.waiting = false; net.leave(); } else if (!this.back()) this.open('pause'); });
+    this.add(navButton({ label: 'Done', icon: 'check', accent: '#ffd84d' }, A), 0.11, foot, () => this.close());
+  }
   rowsFor(mode) {
     const s = settings, onOff = v => v ? 'ON' : 'OFF', flip = k => () => { s[k] = !s[k]; };
     if (mode === 'settings') return [
       { label: 'Spoken guide', icon: 'voice', value: onOff(s.voice !== false), act: () => { s.voice = s.voice === false; bus.emit('setVoice', s.voice); } },
+      ...(typeof speechSynthesis === 'undefined' ? [] : [{ label: 'Computer voice', icon: 'voice', value: onOff(s.computerVoice), act: () => { flip('computerVoice')(); if (s.computerVoice) bus.emit('toast', 'Reads lines that have no recording'); } }]),
       { label: 'Music', icon: 'music', value: Math.round((s.musicVol ?? 0.7) * 10) + '/10', act: () => { let v = Math.round(((s.musicVol ?? 0.7) + 0.2) * 10) / 10; if (v > 1.01) v = 0; s.musicVol = v; bus.emit('musicVol', v); } },
       { label: 'Comfort', icon: 'seat', value: s.comfort, act: () => { s.comfort = COMFORTS[(COMFORTS.indexOf(s.comfort) + 1) % 3]; } },
       { label: 'Difficulty', icon: 'level', value: s.difficulty, act: () => { s.difficulty = DIFFS[(DIFFS.indexOf(s.difficulty) + 1) % 4]; bus.emit('toast', 'Applies to the next encounter'); } },
@@ -188,10 +212,15 @@ export class Menus {
       }
       return rows.length ? rows : [{ label: 'No other players here yet', icon: 'people', act: () => {} }];
     }
+    const S = this.sys || {}, more = [];
+    if (S.gestures) more.push({ label: 'Hand School', icon: 'school', act: () => bus.emit('teach', 'core') });
+    if (S.views && S.views.canChoose) more.push({ label: 'Play Style', icon: 'mask', act: () => { this.close(); S.views.choose(); } });
+    if (S.netonline && S.netonline.available) more.push({ label: 'Play Together', icon: 'people', value: S.netonline.code || undefined, act: () => this.open('together') });
     return [
       { label: 'Resume', icon: 'play', accent: '#8cff6a', act: () => this.close() },
       { label: 'Settings', icon: 'gear', act: () => this.open('settings') },
       { label: 'Hand Signs', icon: 'hand', act: () => this.open('signs') },
+      ...more,
       { label: 'Recenter view', icon: 'recenter', act: () => { bus.emit('recenter'); this.close(); } },
       { label: 'Exit game', icon: 'exit', accent: '#ff7fb8', act: () => bus.emit('exitGame') }
     ];
@@ -202,7 +231,7 @@ export class Menus {
     this.mode = mode; this.build(); if (fresh) this.place();
     this.group.visible = true; bus.emit('panelOpen'); bus.emit('menuOpen', mode);
   }
-  build() { this.clear(); this.stamp++; this.layout(this.rowsFor(this.mode), this.mode === 'signs'); }
+  build() { this.clear(); this.stamp++; if (this.mode === 'together') return this.layoutTogether(); this.layout(this.rowsFor(this.mode), this.mode === 'signs'); }
   /** one level up; false = already at the top (the caller closes) */
   back() { if (!this.group.visible || !this.parent) return false; const p = this.parent; this.mode = null; this.open(p); return true; }
   activate(hit) {

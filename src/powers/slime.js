@@ -11,7 +11,7 @@ export default function make(K) {
   function end(g) { g.on = false; g.tg = null; g.orb = K.free(g.orb); }
   function lob(h, speed, size, big, orb) {
     let g = globs.find(x => !x.on); if (!g) { g = globs[0]; end(g); } g.on = true; g.big = big; g.size = size; g.life = 4; g.orb = orb || K.orb(1, hex()); g.pos.copy(h.origin); g.tg = K.pick(h.origin, h.dir, 0.95, 70);
-    if (g.tg) { K.mid(g.tg, _b); const d = _b.distanceTo(h.origin); g.vel.subVectors(_b, h.origin).normalize().multiplyScalar(speed); g.vel.y += 0.5 * 9 * d / speed; } else { g.vel.copy(h.dir).multiplyScalar(speed); g.vel.y += 1.6; } return g;
+    if (g.tg) { K.mid(g.tg, _b); const d = _b.distanceTo(h.origin); g.vel.subVectors(_b, h.origin).normalize().multiplyScalar(speed); g.vel.y += K.grav() * 0.5 * 9 * d / speed; } else { g.vel.copy(h.dir).multiplyScalar(speed); g.vel.y += 1.6 * K.grav(); } return g;
   }
   function splat(p, n, size) { if (!K.tryFx('slimeSplat', p, n, size, hex())) { K.burst(p, 16 * size, hex(), 4, 0.14, 0.8, 9, n, 0.3); K.shock(p, size * 1.8, hex(), 0.5, n, 0.8); } K.sfx('slime', p, Math.min(1, 0.4 + size * 0.3)); }
   return {
@@ -32,7 +32,7 @@ export default function make(K) {
     stop(h) { if (h.slot !== 'charged') return; const o = cup[h.i]; cup[h.i] = null; if (!o) return; if (h.cancel || !K.safe(h.origin, h.dir, 45, 1.6)) { K.free(o); splat(h.origin, UP, 0.15); return; } const k = Math.min(1, h.t / 1.6); lob(h, 20 + Math.min(14, h.vel.length() * 6), 0.12 + 0.26 * k, true, o); K.recoil(h.i, h.dir); K.sfx('throw', h.origin, 0.6, 0.4); },
     update(dt) {
       for (const g of globs) {
-        if (!g.on) continue; g.life -= dt; g.prev.copy(g.pos); g.vel.y -= 9 * dt; if (g.tg && K.aimable(g.tg)) { K.mid(g.tg, _a).sub(g.pos).normalize().multiplyScalar(g.vel.length()); g.vel.x += (_a.x - g.vel.x) * Math.min(1, dt * 2.5); g.vel.z += (_a.z - g.vel.z) * Math.min(1, dt * 2.5); } g.pos.addScaledVector(g.vel, dt);
+        if (!g.on) continue; g.life -= dt; g.prev.copy(g.pos); g.vel.y -= 9 * K.grav() * dt; if (g.tg && K.aimable(g.tg)) { K.mid(g.tg, _a).sub(g.pos).normalize().multiplyScalar(g.vel.length()); g.vel.x += (_a.x - g.vel.x) * Math.min(1, dt * 2.5); g.vel.z += (_a.z - g.vel.z) * Math.min(1, dt * 2.5); } g.pos.addScaledVector(g.vel, dt);
         if (g.orb) { const st = Math.min(0.5, g.vel.length() * 0.014), w = 1 + 0.12 * Math.sin(K.time * 17 + g.seed * 2); g.orb.position.copy(g.pos); g.orb.scale.set(g.size * (1 - st * 0.5) * w, g.size * (1 - st * 0.5) / w, g.size * (1 + st)); g.orb.lookAt(_a.copy(g.pos).add(g.vel)); }
         const len = _n.subVectors(g.pos, g.prev).length(); if (len < 1e-4) continue; K.trace(g.prev, _n.divideScalar(len), len + g.size, 0, hit);
         if (hit.target || hit.ground) { const s = g.big ? 0.8 + g.size * 5 : 0.35 + g.size * 3; splat(hit.point, hit.normal, s); if (hit.target) K.hit(hit.target, 'slime', g.big ? 3 : g.size < 0.1 ? 0.4 : 1, hit.point, g.vel); if (g.big) K.splash(hit.point, 1.6 + g.size * 9, 'slime', 1.5, hit.target); end(g); } else if (g.life <= 0) end(g);

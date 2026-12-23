@@ -155,7 +155,7 @@ export function init(ctx) {
     const c = new Citizen('rosa', 'aurelia'); c.root.position.copy(at); c.setState('idle'); c.lookAt(d.pos); group.add(c.root);
     const sign = makeSign('Oh, these bags...', '#c78b4a'); sign.position.copy(at); sign.position.y += 2.6; group.add(sign);
     const bags = [0, 1].map(k => {
-      const obj = paperBag(k); const rest = at.clone().add(_a.set(k ? 0.85 : -0.85, 0.36, 0.5)); obj.position.copy(rest); group.add(obj);
+      const obj = paperBag(k); obj.userData.gentle = true; const rest = at.clone().add(_a.set(k ? 0.85 : -0.85, 0.36, 0.5)); obj.position.copy(rest); group.add(obj);
       const pr = proxy(0.75, { bag: k }); pr.position.copy(rest); group.add(pr);
       return { obj, rest, pr, set: rest.clone(), carried: false, held: false, home: false };
     });
@@ -164,7 +164,7 @@ export function init(ctx) {
     for (const b of bags) {
       gazeTargets.push(b.pr);
       const rough = () => { if (!nana || nana.done) return; reset(); ctx.say('Gently, dear. Those are my eggs!', 'Nana Rosa', 4); };
-      const gr = { obj: b.obj, mass: 1, radius: 0.5, onThrown: v => { const s = typeof v === 'number' ? v : v && v.length ? v.length() : 0; if (s > 6) rough(); }, onImpact: s => { if (s > 7) rough(); } };
+      const gr = { obj: b.obj, gentle: true, noThrow: true, name: 'Grocery bag', mass: 1, radius: 0.5, onThrown: v => { const s = typeof v === 'number' ? v : v && v.length ? v.length() : 0; if (s > 6) rough(); }, onImpact: s => { if (s > 7) rough(); } };
       grabbables.push(gr);
       targets.push({ pos: b.obj.position, alive: true, radius: 0.6, grabbable: true, obj: b.obj, mass: 1, hit(power, info) { const k = (info && info.kind) || power; if (k === 'impact') rough(); else if (k === 'lift' || k === 'grab') pickUp(); } });
     }
@@ -180,6 +180,7 @@ export function init(ctx) {
   function deliver() {
     if (!nana || nana.done) return;
     nana.done = true; helpedThisSession = true; removeGaze(nana.doorProxy);
+    for (const g of grabbables) g.alive = false; for (const t of targets) t.alive = false; // your hands let go of the bags
     nana.bags.forEach((b, i) => { b.carried = false; b.obj.position.copy(nana.home).add(_a.set(i ? 0.9 : -0.9, 0.36, 0.8)); b.pr.visible = false; });
     nana.c.root.position.copy(nana.home).add(_a.set(0, 0, 1.4)); nana.c.setState('cheer'); SFX.container();
     const z = ctx.getHero() === 'zman';

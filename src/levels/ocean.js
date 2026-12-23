@@ -7,6 +7,8 @@ import { FlashGuard } from '../photosafe.js';
 import { createSea } from './ocean/sea.js';
 import * as K from './ocean/kit.js';
 import * as PR from './ocean/props.js';
+import { modelObject, compact, compactMaterial, painted } from './onedraw.js';
+import { Cell } from './chunk.js';
 import { settings } from '../core.js';
 
 // Own light mood, used only if the graphics engine does not define one with this name.
@@ -55,7 +57,7 @@ export const LEVEL = {
     };
 
     /* ---------------- 1. trawler taking on water: patch the three leaks, then lift her nose to safety ---------------- */
-    const boat = PR.trawler(); root.add(boat); boat.position.set(AT.boat[0], 0, AT.boat[1]);
+    const boat = PR.trawler(), boatOld = [...boat.children]; root.add(boat); boat.position.set(AT.boat[0], 0, AT.boat[1]);
     const boatState = { sink: 1, yaw: 0.9, leaks: 3, saved: 0 };
     [['m', 48, 0x2f4d3a, 'construction', V(0.9, 0.95, 2.6), 0.4, 'wave'], ['f', 34, 0xa8432f, 'casual-hoodie', V(-1.2, 1.0, 3.3), -0.5, 'wave'], ['m', 26, 0x35506b, 'casual-hoodie', V(1.0, 1.15, -4.2), 2.6, 'wave']].forEach(([sex, age, shirt, outfit, pos, ry, anim], i) => people.push({ h: K.addPerson(boat, { seed: 31 + i * 7, sex, age, shirt, outfit, vest: 0xe2601f, pos, ry, anim }), at: AT.boat, boat: true }));
     const leakSpots = [V(2.62, 0.85, 1.5), V(-2.62, 0.9, -0.8), V(2.3, 1.1, -4.4)];
@@ -108,6 +110,17 @@ export const LEVEL = {
     function calm() { if (calmed) return; calmed = true; vort.cores = 0; coreT.forEach((t, i) => { t.alive = false; eng.cores[i].material.emissive.setHex(0x2a5f78); }); done('whirlpool'); K.tell(ctx, 'The engine is winding down. Look: the sea is going flat, and the sky is opening.', 'Odessa', 7); }
     if (ctx.bus && ctx.bus.on) off.push(ctx.bus.on('miniBossWon', () => { try { if (!ctx.getWorld || ctx.getWorld() === 'ocean') calm(); } catch (e) { /* ignore */ } }));
 
+    /* ---------------- detailed models take over from the stand-ins once loaded (a missing model keeps its stand-in) ---------------- */
+    let gone = false; off.push(() => { gone = true; }); const clear = list => list.forEach(o => { o.removeFromParent(); o.traverse(m => { if (m.geometry) m.geometry.dispose(); }); }), late = async f => { if (gone) return; try { await f(); } catch (e) { console.warn('ocean model', e && e.message); } };
+    (async () => {
+      await late(async () => { const S = 1.25, m = await modelObject('fishing_boat', { far: 45, turn: Math.PI, size: S, lift: -0.7 * S }); if (!m || gone) return; clear(boatOld); boat.add(m); // floats at its painted waterline
+        const deck = S - 0.7 * S; [[1.0, 5.6], [-1.15, 5.6], [1.25, -2.75]].forEach(([x, z], i) => people[i].h.group.position.set(x, deck, z)); [[2.36, 0.62, 1.5], [-2.36, 0.62, -0.8], [1.98, 0.75, -4.4]].forEach((p, i) => leaks[i].local.set(...p)); });
+      await late(async () => { const S = 1.35, m = await modelObject('lighthouse', { far: 90, size: S, lift: isl.top - 0.15, cell: 0.012 }); if (!m || gone) return; clear([isl.tower]); isl.group.add(m); isl.lamp.position.y = isl.top - 0.15 + 17.4 * S; });
+      await late(async () => { const S = 1.25; for (const b of buoys) { const m = await modelObject('buoy', { far: 30, size: S, lift: -1.3 * S }); if (!m || gone) return; clear(b.g.children.filter(c => c !== b.p)); b.g.add(m); } });
+      await late(async () => { const c = await compact('cargo_container'); if (!c || gone) return; const mat = compactMaterial(c), turn = g => g.clone().rotateY(Math.PI / 2).translate(0, -1.295, 0), hi = turn(c.geo), lo = turn(c.lod(c.geo.boundingSphere.radius * 0.03)); for (const g of [hi, lo]) g.computeBoundingSphere(); // long side along X, origin in the middle, like the stand-in
+        freight.slice(0, 6).forEach((f, i) => { const hex = [0x8f3a2a, 0x24506e, 0x2f6446, 0xb0862a][i % 4]; clear([...f.obj.children]); f.obj.add(new Cell(new THREE.Mesh(painted(hi, hex), mat), new THREE.Mesh(painted(lo, hex), mat), 32)); }); });
+    })();
+
     /* ---------------- birds, learning buoys, star seeds ---------------- */
     root.add(PR.gulls(low ? 7 : 14, V(AT.boat[0], 6, AT.boat[1]), 26, sea.uniforms.uTime), PR.gulls(low ? 8 : 16, V(AT.light[0], 20, AT.light[1]), 42, sea.uniforms.uTime));
     const buoyAt = [[28, 176, 0xc9b23a], [-120, 10, 0x9a3a2c], [122, 40, 0xc9b23a], [AT.light[0] + 52, AT.light[1] + 34, 0x9a3a2c]], bA = PR.buoy(0xc9a92f), bB = PR.buoy(0xa23a2c);
@@ -124,6 +137,7 @@ export const LEVEL = {
       rescues: [W(-40, 5, 96), W(255, 44, -110), W(-246, 16, -70)], secrets,
       lesson: 'You calmed a storm without hurting anyone in it. Waves are energy on the move, and so is kindness.',
       miniBoss: { center: W(-30, 15, -470), name: 'Maelstrom', look: W(-30, 15, -500) },
+      people: people.map(q => q.h.group), 
       spots: { boat: W(AT.boat[0], 3, AT.boat[1]), rig: W(AT.rig[0], 34, AT.rig[1]), whirlpool: W(AT.whirl[0], 8, AT.whirl[1]), lighthouse: W(AT.light[0], 30, AT.light[1]), whales: W(AT.whales[0], 4, AT.whales[1]), raft: W(AT.raft[0], 2, AT.raft[1]), freight: W(AT.freight[0], 2, AT.freight[1]), dolphins: podAt, seeds },
       groundAt(x, z) { return offset.y + H(x - offset.x, z - offset.z); }, sea,
       update(dt, t) {

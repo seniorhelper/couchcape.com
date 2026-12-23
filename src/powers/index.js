@@ -5,6 +5,7 @@
 //   holding(i)       the grabbable in that hand, or null
 //   loadout(heroId)  { primary, charged, stream, beam, special, strength, names, locked:{slot: how to earn it} }
 //   has(powerId)     can the current hero use this power right now
+//   moves(heroId)    gesture move ids (see MOVES in handschool.js) this hero can do right now, for the Hand Signs cards
 //   signatures(heroId)  signature kinds to listen for: 'fire' | 'ice' | 'slime' | 'bounce' | 'zip' | 'strength'
 //   icon(powerId)(ctx2d, x, y, size, colour)   canvas icon        shielding   the Knuckle Wall is up
 //
@@ -140,6 +141,13 @@ export function init(ctx) {
     highlighted: i => K.highlight(i === 0 || i === 1 ? i : 2), holding: i => K.held[i] || null, get shielding() { return P.shield.on; }, get liquid() { return P.slime.liquid; },
     loadout(heroId = K.hero) { const L = LOADOUTS[heroId]; if (!L) return null; const r = { ...L, names: {}, locked: {} }; for (const s of ['primary', 'charged', 'stream', 'beam', 'special']) { const p = slotPower(heroId, s); if (p) r[s] = p; else r.locked[s] = lockText(heroId, s); r.names[s] = P[r[s]] ? P[r[s]].name : r[s]; } return r; },
     signatures(heroId = K.hero) { const L = LOADOUTS[heroId]; if (!L) return []; if (heroId === 'zman') return ['strength', ...ZMAN_EARNED.filter(p => POWER_SIG[p] && granted('zman:' + p)).map(p => POWER_SIG[p])]; return POWER_SIG[L.special] ? [POWER_SIG[L.special]] : []; },
+    moves(heroId = K.hero) {
+      const L = LOADOUTS[heroId], m = ['watch', 'pinch', 'wing', 'fold', 'heart', 'cruise', 'boost', 'grab', 'punch', 'flick', 'shield']; if (!L) return m;
+      if (slotPower(heroId, 'charged')) m.push('cup'); if (slotPower(heroId, 'beam')) m.push('beam'); if (slotPower(heroId, 'stream')) m.push('push');
+      const sp = slotPower(heroId, 'special'); if (sp === 'quake') m.push('slam');
+      if (heroId === 'zman') { for (const p of ZMAN_EARNED) if (POWER_SIG[p] && granted('zman:' + p)) m.push('sig:' + POWER_SIG[p]); if (zPalm().length > 1) m.push('sig:strength'); } else if (POWER_SIG[sp]) m.push('sig:' + POWER_SIG[sp]);
+      return m;
+    },
     onState(s) { if (s !== 'play' && s !== 'won') cancelAll(); }, onWorld() { resetAll(); },
     update(dt) {
       K.begin(dt); const go = !blocked(); if (!go && was) cancelAll(); was = go; highlight(dt, go);

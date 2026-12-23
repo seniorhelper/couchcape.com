@@ -26,29 +26,39 @@ export const DISTRICTS = {
 const RESCUE_LINES = ['You noticed me! Most people walk right past.', 'I thought I wasn\'t worth the trip. Thank you.', 'I\'ll pay it forward — promise!', 'You didn\'t even ask for anything in return.'];
 export const LINES = {
   welcome: 'Welcome to Aurelia. Something is wrong with the mirrors — every reflection has turned cruel, telling people they\'re not enough. Pick a hero, and let\'s fix it together.',
-  picked: hero => `${hero}! Good choice. Reach a hand out in front of you to fly. Look where you want to go.`,
-  wayfinder: 'To travel anywhere, raise an open hand and look at your palm. Then look at a place and pinch — or just hold your gaze.',
+  picked: hero => `${hero}! Good choice. Hold one hand flat, palm down, to fly. Tilt it like a wing to steer.`,
+  wayfinder: 'To travel anywhere, tap your wrist like you are checking the time. Then look at a place and pinch, or just hold your gaze.',
   firstRaid: 'Mirror Echoes! Look at one and pinch to use your power. When one glows, it\'s about to throw — tilt your head to dodge.',
   bossUnlocked: 'You\'ve cleared enough of the city. The Silvered Ring is open. The Ever-Glass is waiting.',
   reflection: 'The Ever-Glass is showing you your own reflection. Be honest. What do you see?',
   win: 'You did it. Not by being the strongest or the richest — by being honest with yourself. You were always enough. Aurelia is free.',
-  seams: 'The Seams are open — doorways to other worlds the Ever-Glass has touched. Raise your palm and choose Other Worlds.',
+  seams: 'The Seams are open — doorways to other worlds the Ever-Glass has touched. Tap your wrist and choose Other Worlds.',
   worldDone: name => `${name} is restored! Every world you heal makes Aurelia shine brighter.`,
   taunt: t => `Echo: "${t}"`
 };
 
-// ---------- spoken narration (free, on-device, optional) ----------
+// Script keys (assets/vo/manifest.json) whose old text taught gestures the game no longer has. vo.js uses this text instead;
+// each is spoken as soon as it has been recorded under its new id, and is a subtitle until then.
+export const REWORDED = {
+  wayfinder: LINES.wayfinder, seams: LINES.seams,
+  'hand.fly': 'Hold one hand flat, palm down, low in front of you. That is your wing. Tilt it to turn, tip it up to climb.',
+  'hand.cruise': 'Hold your wing still for two seconds, then relax. You will keep gliding. Close your hand to stop.',
+  'hand.fist': 'Want to stop? Just close your wing hand, and you will hover.',
+  'hand.exit': 'Rest one flat hand on your heart, and hold it there. That is how you leave the game.',
+  'board.rematch': 'The glass won this round. Want a rematch? Tap your wrist and pick Board Game.'
+};
+
+// ---------- spoken narration ----------
 let voiceOn = true, player = null;
-// vo.js registers here: player(text, who, secs) -> true when it has handled the sound (recorded file or its own voice)
+// vo.js registers here and owns the queue: player(text, who, secs, opt) -> true when it took the line (it sends 'say' to the captions when the line starts)
 export function setVoicePlayer(fn) { player = fn; }
-export function setVoice(on) { voiceOn = on; if (!on && 'speechSynthesis' in window) speechSynthesis.cancel(); }
-export function say(text, who = GUIDE, secs = 0) {
+export function setVoice(on) { voiceOn = on; }
+export const voiceIsOn = () => voiceOn;
+/** opt: { urgent: true } cuts in front of whatever is being said */
+export function say(text, who = GUIDE, secs = 0, opt = null) {
   const shown = secs || Math.min(9, 2.5 + text.length * 0.055);
-  bus.emit('say', { who, text, secs: shown });
-  if (voiceOn && player) { try { if (player(text, who, shown)) return; } catch (e) { /* fall back to the browser voice */ } }
-  if (voiceOn && who === GUIDE && 'speechSynthesis' in window) {
-    try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = 1.02; u.pitch = 1.05; speechSynthesis.speak(u); } catch (e) {}
-  }
+  if (player) { try { if (player(text, who, shown, opt)) return; } catch (e) { console.warn('voice player', e); } }
+  bus.emit('say', { who, text, secs: shown }); // no player yet: subtitle only
 }
 
 // ---------- Glimmerlings: tiny lost citizens to rescue ----------

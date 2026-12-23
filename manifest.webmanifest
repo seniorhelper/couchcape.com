@@ -2,7 +2,7 @@
   "id": "/",
   "name": "CouchCape",
   "short_name": "CouchCape",
-  "description": "A free, seated, controller-free fantasy hero game for Meta Quest. Play with your hands, eyes and voice in the browser, or on any screen.",
+  "description": "A free, seated, controller-free superhero game for VR headsets. Play with your hands in the browser, or on any screen.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

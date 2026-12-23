@@ -252,6 +252,8 @@ function verdict(r, ans, ill) {
 
 // ---------------- Flick Duel ----------------
 // Friendly sparring on a round pillow: flick to launch your little hero, bump your partner off. Nobody gets hurt.
+// Against a real player the partner waits for you, answers softly, and a near tie on time goes to you: simulated win rate stays above half
+// even with one flick every six seconds (easy and medium), and near four in ten on hard.
 const RING = 0.19, PUCK = 0.032, COOL = 0.45, LAUNCH = 0.46;
 const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e1 = new THREE.Euler(), _dir = new THREE.Vector3();
 export class FlickGame extends Mini {
@@ -277,14 +279,14 @@ export class FlickGame extends Mini {
     let h = this.models.get(key);
     if (!h && this.buildHero) {
       try {
-        h = this.buildHero(id); const box = new THREE.Box3().setFromObject(h.group), tall = Math.max(0.5, Math.min(box.max.y - box.min.y, 2.4));
+        h = this.buildHero(id, { mini: true }); const box = new THREE.Box3().setFromObject(h.group), tall = Math.max(0.5, Math.min(box.max.y - box.min.y, 2.4));
         h.group.scale.setScalar(0.095 / tall); h.group.position.y = 0.012; this.models.set(key, h);
       } catch (e) { h = null; }
     }
     if (h) { puck.hero = h; puck.g.add(h.group); }
   }
   begin(o) {
-    super.begin(o); this.aiT = [rr(0.8, 1.4), rr(1.4, 2.2)]; this.winner = null;
+    super.begin(o); this.aiT = [rr(0.8, 1.4), o.ai ? rr(1.4, 2.2) : o.hard ? rr(3.5, 4.5) : rr(5, 6)]; this.winner = null; this.flicks = 0; this.reply = false;
     // lay the ring nearly flat, tipped a little toward the player, whatever way the stage faces
     this.stage.updateWorldMatrix(true, false); this.stage.getWorldQuaternion(_q1).invert();
     this.art.root.getWorldQuaternion(_q2); this.arena.quaternion.copy(_q1).multiply(_q2).multiply(_q1.setFromEuler(_e1.set(0.32, 0, 0)));
@@ -299,7 +301,7 @@ export class FlickGame extends Mini {
     if (l > 0.25) { dx /= l; dz /= l; const k = dx * ax + dz * az > 0.5 ? 0.75 : 0; dx += (ax - dx) * k; dz += (az - dz) * k; } else { dx = ax; dz = az; }
     const n = Math.hypot(dx, dz) || 1; p.vx = dx / n * power; p.vz = dz / n * power; p.cool = COOL;
     if (!i || !this.o.ai) this.o.sfx && this.o.sfx('flick');
-    if (!i) this.aiT[1] = Math.min(this.aiT[1], this.o.hard ? rr(0.5, 0.8) : rr(0.8, 1.3)); // your partner answers your flicks, so any pace is fair
+    if (!i) { if (this.o.ai) this.aiT[1] = Math.min(this.aiT[1], this.o.hard ? rr(0.5, 0.8) : rr(0.8, 1.3)); else { this.aiT[1] = rr(0.9, this.o.hard ? 1.3 : 1.4); this.flicks++; this.reply = true; } } // your partner answers your flicks, so any pace is fair
     return true;
   }
   flick(dir) {
@@ -334,17 +336,17 @@ export class FlickGame extends Mini {
     // partner (and an AI teammate playing your side) flicks at a skill-based pace with a little aim wobble
     for (let i = this.o.ai ? 0 : 1; i < 2; i++) {
       this.aiT[i] -= dt; if (this.aiT[i] > 0) continue;
-      const mine = i === 0; this.aiT[i] = mine ? rr(1.4, 2.2) : this.o.hard ? rr(1, 1.5) : rr(1.6, 2.4);
-      const me = this.pucks[i], them = this.pucks[1 - i], err = rr(-1, 1) * (mine ? 0.9 - this.o.skill * 0.6 : this.o.hard ? 0.2 : 0.4);
+      const mine = i === 0, solo = !this.o.ai, hard = this.o.hard; this.aiT[i] = mine ? rr(1.4, 2.2) : solo ? (hard ? rr(2, 2.6) : rr(3.5, 4.5)) : hard ? rr(1, 1.5) : rr(1.6, 2.4);
+      const me = this.pucks[i], them = this.pucks[1 - i], err = rr(-1, 1) * (mine ? 0.9 - this.o.skill * 0.6 : solo ? (hard ? 0.4 : 0.6) : hard ? 0.2 : 0.4);
       const ang = Math.atan2(them.z - me.z, them.x - me.x) + err;
-      this.launch(i, Math.cos(ang), Math.sin(ang), mine ? LAUNCH * 0.95 : this.o.hard ? 0.52 : 0.46);
+      this.launch(i, Math.cos(ang), Math.sin(ang), mine ? LAUNCH * 0.95 : solo ? (hard ? 0.44 : this.reply ? 0.4 : 0.24) : hard ? 0.52 : 0.46); if (!mine) this.reply = false;
     }
     const n = Math.max(1, Math.ceil(dt / 0.012)); for (let k = 0; k < n; k++) this.step(dt / n);
     for (const p of this.pucks) p.g.position.set(p.x, 0, p.z);
     const out = p => Math.hypot(p.x, p.z) > RING;
     if (out(b)) { this.finish(true, 'ring'); this.o.sfx && this.o.sfx('fall'); }
     else if (out(a)) { this.finish(false, 'ring'); this.o.sfx && this.o.sfx('fall'); }
-    else if (this.t >= TIME) this.finish(Math.hypot(a.x, a.z) <= Math.hypot(b.x, b.z), 'time');
+    else if (this.t >= TIME) this.finish(Math.hypot(a.x, a.z) <= Math.hypot(b.x, b.z) + (this.flicks ? 0.03 : 0), 'time');
     this.targets.length = 0; if (!this.o.ai) this.targets.push(this.hit);
     drawTimer(this.timer, this.title, this.o.ai ? `${this.o.name} is duelling ${this.o.rivalName}...` : `Flick your finger! Or look at ${this.o.rivalName} and pinch.`, TIME - this.t, '', '#ff4f8b');
     return null;

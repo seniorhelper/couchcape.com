@@ -63,7 +63,7 @@ export function makeKit(ctx) {
 
   // ---------- small text helpers ----------
   let sayAt = -99, toastAt = {}, toastN = 0;
-  K.gentle = text => { if (K.time - sayAt < 6) return; sayAt = K.time; try { ctx.say(text); } catch (e) { K.warn('say', e); } };
+  K.gentle = text => { if (K.time - sayAt < 6) return; sayAt = K.time; try { ctx.say(text, 'Odessa', 0, { urgent: true }); } catch (e) { K.warn('say', e); } };
   K.toast = (text, every = 10) => { if (K.time - (toastAt[text] ?? -99) < every) return; if (++toastN > 60) { toastAt = {}; toastN = 0; } toastAt[text] = K.time; ctx.bus.emit('toast', text); };
 
   // ---------- light particles (one draw call, hidden when idle) ----------
@@ -181,7 +181,7 @@ export function makeKit(ctx) {
     out.target = null; out.ground = false; out.dist = max; let boxed = false; const T = ctx.targets();
     for (let i = 0; i < T.length; i++) {
       const t = T[i]; if (!ok(t) || t === skip) continue; if (t.testSphere) { const d = boxHit(t, from, dir, out.dist); if (d >= 0) { out.dist = d; out.target = t; out.normal.copy(_wn); boxed = true; } continue; } K.mid(t, _a).sub(from); const along = _a.dot(dir); if (along < 0 || along - t.radius > out.dist) continue;
-      const off = Math.sqrt(Math.max(0, _a.lengthSq() - along * along)); if (off > t.radius + along * assist) continue;
+      const off = Math.sqrt(Math.max(0, _a.lengthSq() - along * along)); if (off > t.radius + (t.noAim ? 0 : along * assist)) continue;
       const d = Math.max(0.1, along - t.radius * 0.8); if (d < out.dist) { out.dist = d; out.target = t; boxed = false; }
     }
     let prev = 0; const lim = out.dist, y0 = K.ground(from.x, from.z, from.y);
@@ -226,7 +226,10 @@ export function makeKit(ctx) {
     for (const k in ctx.sys) { const l = ctx.sys[k].people; if (Array.isArray(l)) for (const p of l) { const o = p.obj || p; if (o && o.isObject3D) people.push(o); } }
   }
   // is a person in the line of fire, nearer than what we are shooting at?
+  // a wall, the ground or a foe in between stops the shot: whoever stands behind it is not in the way
+  const _clear = K.makeHit();
   K.personAhead = (from, dir, range = 60, wide = 1.1) => {
+    if (!people.length) return false; if (range > 20) { K.trace(from, dir, range, 0.02, _clear); if (_clear.target || _clear.ground) range = Math.min(range, _clear.dist + 1.5); }
     for (let i = 0; i < people.length; i++) { const o = people[i]; if (!o.visible || !o.parent) continue; o.getWorldPosition(_a); _a.y += 1; _a.sub(from); const along = _a.dot(dir); if (along < 0.2 || along > range) continue; if (_a.lengthSq() - along * along < wide * wide) return true; }
     return false;
   };
@@ -235,6 +238,8 @@ export function makeKit(ctx) {
   K.refuse = () => { K.gentle(LINES[lineI++ % LINES.length]); K.sfx('tick', null, 0.6); };
   K.safe = (from, dir, range, wide) => { if (K.personAhead(from, dir, range, wide)) { K.refuse(); return false; } return true; };
 
+  /** 1 = normal, 0 = nothing falls here (orbit) */
+  K.grav = () => { const b = ctx.getBuilt && ctx.getBuilt(); return b && b.gravity !== undefined ? b.gravity : 1; };
   // ---------- thrown bodies: fx.phys when present, else simple ballistics ----------
   const bodies = [];
   K.throwBody = (obj, o) => {

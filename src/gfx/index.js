@@ -33,7 +33,7 @@ function syncStars(p) {
   if (!G) return;
   const want = p.sky === 'stars' || p.stars;
   if (want && !G.stars) G.stars = _realStarSky(G.scene, { renderer: G.renderer, quality: G.quality === 'high' ? 'medium' : 'low', milkyWay: p.sky === 'stars' ? 1 : 0, gain: p.sky === 'stars' ? 1 : 0.55 });
-  if (G.stars) { G.stars.setVisible(!!want); G.stars.setGain(p.sky === 'stars' ? 1 : 0.55); G.stars.setLimit(p.sky === 'stars' ? 8 : 4.5); }
+  if (G.stars) { G.stars.setVisible(!!want); G.stars.setGain(p.starGain ?? (p.sky === 'stars' ? 1 : 0.55)); G.stars.setLimit(p.starLimit ?? (p.sky === 'stars' ? 8 : 4.5)); G.stars.setSize(p.starSize ?? 1); }
 }
 
 /** The live lighting rig: { sun, hemi, sunDir, preset, warm(name), fadePreset(name, secs) } or null before initGfx. */

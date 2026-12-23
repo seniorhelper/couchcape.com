@@ -160,7 +160,15 @@ export class Lineup {
   }
   _show(id) { this.cardId = id; drawCard(this.cg, id); this.ct.needsUpdate = true; }
   get hitTargets() { return this.items.map((i) => i.hit); }
-  setHover(id) { this.hover = id; }
+  /** gaze or mouse says who; the arrow keys override it until the gaze moves to someone else */
+  setHover(id) { if (id && id !== this.gazeId) { if (this.gazeId && this.keyId) { this.keyId = null; for (const x of this.items) x.hit.userData.dwell = true; } this.gazeId = id; } this.hover = this.keyId || id; }
+  step(code) {
+    const dx = code === 'ArrowRight' ? 1 : code === 'ArrowLeft' ? -1 : 0, up = code === 'ArrowUp', down = code === 'ArrowDown'; if (!dx && !up && !down) return false;
+    const it = this.items.find((x) => x.id === (this.keyId || this.hover || 'zman')); let next = null;
+    if (dx) { const row = this.items.filter((x) => x.back === it.back), i = row.indexOf(it) + dx; next = row[i] || this.items.find((x) => x.back !== it.back && (dx > 0 ? x.a < -0.6 : x.a > 0.6)); }
+    else if (up !== it.back) next = this.items.filter((x) => x.back === up).sort((p, q) => Math.abs(p.a - it.a) - Math.abs(q.a - it.a))[0];
+    if (next) this.keyId = this.hover = next.id; for (const x of this.items) x.hit.userData.dwell = false; return true; // the resting mouse must not pick someone else meanwhile
+  }
   choose(id) { const it = this.items.find((x) => x.id === id); if (it) { it.hero.cast(); this.flash = 1; } }
   update(dt, t) {
     this.time += dt; const e = Math.min(1, dt * 8), hv = this.hover && this.items.find((x) => x.id === this.hover); this.flash = Math.max(0, (this.flash || 0) - dt * 1.5);

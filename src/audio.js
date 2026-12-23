@@ -23,6 +23,9 @@ const lastAt = Object.create(null);
 const loops = new Map();
 const L = { x: 0, y: 0, z: 0 }; // listener position
 export const getCtx = () => ctx;
+/** where level ambience belongs: AudioNode after which master volume, limiter and space muffling follow (null until sound is on).
+ *  Also SFX.ambienceBus and window.__ccAmbience. */
+export const getAmbienceBus = () => ambBus;
 
 export function initAudio() {
   if (ctx) { if (ctx.state === 'suspended' && ctx.resume) ctx.resume().catch(() => {}); return; }
@@ -32,7 +35,7 @@ export function initAudio() {
     master = gain(0.55, comp);
     muffle = filt('lowpass', 20000, 0.5, master);
     sfxBus = gain(1, muffle);
-    ambBus = gain(1, muffle);
+    ambBus = gain(1, muffle); window.__ccAmbience = ambBus;
     buildReverb(); buildBuffers();
     for (let i = 0; i < 14; i++) pool.push(makeSpot(2.5, 0.6));
   } catch (e) { ctx = null; }
@@ -186,6 +189,8 @@ Object.assign(SFX, {
   boom: (p, v) => { const at = p && { x: p.x, y: p.y, z: p.z }; setTimeout(() => SFX.explosion(at, v ?? 1, 1.5), 0); }
 });
 
+Object.defineProperty(SFX, 'ambienceBus', { get: () => ambBus });
+
 // ---------- loops: each graph is built once and reused ----------
 function src(buf, rate) { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; if (rate) s.playbackRate.value = rate; s.start(0, Math.random() * 1.5); return s; }
 function lfo(rate, depth, param) { const o = ctx.createOscillator(), g = gain(depth, param); o.frequency.value = rate; o.connect(g); o.start(); }
@@ -261,7 +266,8 @@ export const SFX3D = {
   }
 };
 
-bus.on('boom', d => { try { SFX.explosion(d && d.pos, 1, d && d.size); } catch (e) { /* ignore */ } });
+// { silent: true } = seen, not heard (explode({ sound: false }))
+bus.on('boom', d => { if (d && d.silent) return; try { SFX.explosion(d && d.pos, 1, d && d.size); } catch (e) { /* ignore */ } });
 bus.on('unlock', () => { try { SFX.unlock(); } catch (e) { /* ignore */ } });
 bus.on('punch', d => { try { SFX.whoosh(d && d.pos, 0.7, 0.8); } catch (e) { /* ignore */ } });
 bus.on('flick', d => { try { SFX.whoosh(d && d.pos, 0.5, 1); } catch (e) { /* ignore */ } });

@@ -2,6 +2,7 @@
 // All procedural. One merged "light line" mesh (towers, bridges, plaza, arena) with a cheap
 // shader that slowly assembles/disassembles tower tops; a mirrored copy fakes glossy reflections.
 import * as THREE from 'three';
+import { splitMesh, cells } from './chunk.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const CY = [0.12, 0.8, 0.9], VI = [0.55, 0.34, 0.9], LI = [0.5, 0.85, 0.22], GO = [0.9, 0.68, 0.28];
@@ -13,7 +14,7 @@ function rngMaker(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5
 class Acc {
   constructor() { this.p = []; this.c = []; this.r = []; this.h = []; this.i = []; this.n = 0; }
   tube(pts, rad, radial, col, rev, ph, closed) {
-    const n = pts.length, m = radial, base = this.n;
+    const n = pts.length, m = Math.min(3, radial), base = this.n; // hair-thin glowing lines: three sides read the same as four
     let Nx = 0, Ny = 0, Nz = 0;
     for (let i = 0; i < n; i++) {
       const a = pts[closed ? (i + n - 1) % n : Math.max(i - 1, 0)], b = pts[closed ? (i + 1) % n : Math.min(i + 1, n - 1)];
@@ -293,7 +294,7 @@ export const LEVEL = {
     linesMesh.userData.mat = 'neon'; linesMesh.userData.matLocked = true;
     const mirrorMesh = new THREE.Mesh(lineGeo, mkLineMat(0.3, 0.01)); mirrorMesh.scale.y = -1; mirrorMesh.name = 'lumen-reflection'; mirrorMesh.renderOrder = 3;
     mirrorMesh.userData.mat = 'neon'; mirrorMesh.userData.matLocked = true;
-    root.add(linesMesh, mirrorMesh);
+    for (const m of [linesMesh, mirrorMesh]) root.add(...splitMesh(m, cells(190, -285, -385))); // city blocks, so what is behind you is not drawn
 
     // glass tower shells
     const shellGeo = new THREE.BufferGeometry();

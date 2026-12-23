@@ -24,6 +24,7 @@ export class Flight {
     this.keyTurn = 0; this.keyClimb = 0;
     this.speedCap = Infinity; this.zoneCap = Infinity; // whichever is lower wins
     this.groundY = null;     // ground height under you; you are kept above it
+    this.ownsGround = false; this.groundGap = 1.3; // the world keeps you above its own ground; clearance under the seat
     this.brakeT = 0;
     this.yawBias = 0;        // recenter: your chair's 'forward' (fixes non-swivel chairs that face off-origin)
     this.vignette = this.makeVignette(); camera.add(this.vignette);
@@ -78,7 +79,8 @@ export class Flight {
     // soft world bounds + ground clearance
     const p = this.rig.position, y0 = p.y;
     p.y = clamp(p.y, this.minY ?? 2, this.maxY ?? 160); if (p.y !== y0) this.climbVel = 0;
-    if (this.groundY !== null && p.y < this.groundY + 1.5) p.y += (this.groundY + 1.5 - p.y) * Math.min(1, dt * 6);
+    // you cannot sink into the ground. Levels that hold you up themselves (summit: 1.35 to 1.5 m) sit above this gap, so the two never pull against each other
+    if (this.groundY !== null && !this.ownsGround) { const lo = this.groundY + this.groundGap - p.y; if (lo > 0) { p.y += lo * Math.min(1, dt * 6); if (this.climbVel < 0) this.climbVel = 0; } }
     const dx = p.x - this.cx, dz = p.z - this.cz, r = Math.hypot(dx, dz); if (r > this.bounds) { p.x = this.cx + dx * this.bounds / r; p.z = this.cz + dz * this.bounds / r; if (this.cruise && _fwd.x * dx + _fwd.z * dz > 0) this.cruise = false; } // the edge of the world ends a cruise
 
     // vignette from speed + turning, scaled by comfort setting

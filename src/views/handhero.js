@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { FX } from '../herohands.js';
 
+const r = () => (Math.random() - 0.5) * 0.05; // spark jitter
 const V = () => new THREE.Vector3(), _a = V(), _b = V(), _c = V(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), at = (m, o) => o.setFromMatrixPosition(m), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const CH = [[1, 2, 3, 4], [6, 7, 8, 9], [11, 12, 13, 14], [16, 17, 18, 19], [21, 22, 23, 24]];
@@ -46,7 +47,7 @@ export class HandHeroes {
       _q.setFromEuler(_e.set(s.pitch, s.yaw, s.roll)); s.fwd.set(0, 0, -1).applyQuaternion(_q); m.root.position.copy(s.out); m.root.quaternion.copy(_q).multiply(_q2.setFromAxisAngle(_b.set(0, 1, 0), Math.PI));
       _a.copy(s.vel).applyQuaternion(_q2.copy(_q).invert()); const dash = clamp((-_a.z - 0.25) / 1.4); // a push forward throws him into a flying pose
       w.fly = Math.max(flyK, dash); w.lean = 1.15 * w.fly; w.bank = clamp(_a.x * 0.35, -0.5, 0.5) + clamp((fl.turnVel || 0) * 0.4, -0.35, 0.35);
-      if ((dash > 0.5 || flyK > 0.4) && (s.acc += dt * (calm ? 10 : 26)) > 1) { s.acc = 0; const c = this.color, r = () => (Math.random() - 0.5) * 0.05; this.fx.spawn(s.out.x + r(), s.out.y + r(), s.out.z + r(), -s.fwd.x * 0.35 + r(), -s.fwd.y * 0.35 + r(), -s.fwd.z * 0.35 + r(), 0.45, 0.011, -0.016, c.r * 0.9, c.g * 0.9, c.b * 0.9, 0, 1.5); }
+      if ((dash > 0.5 || flyK > 0.4) && (s.acc += dt * (calm ? 10 : 26)) > 1) { s.acc = 0; const c = this.color; this.fx.spawn(s.out.x + r(), s.out.y + r(), s.out.z + r(), -s.fwd.x * 0.35 + r(), -s.fwd.y * 0.35 + r(), -s.fwd.z * 0.35 + r(), 0.45, 0.011, -0.016, c.r * 0.9, c.g * 0.9, c.b * 0.9, 0, 1.5); }
       m.update(dt, t, calm);
     }
     this.fx.update(dt);

@@ -76,6 +76,8 @@ export const MOVES = {
 const CORE = ['watch', 'pinch', 'wing', 'fold', 'heart'];
 const DONE = { pinch: ['pinch'], fold: ['brake'], cruise: ['cruise', d => d.on], boost: ['boost', d => d.on], cup: ['cupEnd', d => d.thrown], beam: ['beam'], push: ['palmPush'], grab: ['fistEnd', d => d.vel && Math.hypot(d.vel.x, d.vel.y, d.vel.z) > 0.6], punch: ['punch'], flick: ['flick'], shield: ['shield', d => d.on], slam: ['quake'] };
 const SIG_FOR = { kindle: 'fire', frostbyte: 'ice', gloop: 'slime', boing: 'bounce', zipp: 'zip', zman: 'strength' };
+// spoken line of each move (assets/vo/manifest.json); a move without one is explained by its card alone
+const VOICE = { watch: 'hand.wrist', pinch: 'hand.point', wing: 'hand.fly', fold: 'hand.fist', heart: 'hand.exit', cruise: 'hand.cruise', cup: 'hand.fire', beam: 'hand.point', push: 'hand.palm', grab: 'hand.grab', punch: 'hand.punch', flick: 'hand.flick', slam: 'hand.quake' };
 const LEARN = { 'zman:fire': 'cup', 'zman:laser': 'beam', 'zman:freeze': 'push', 'zman:quake': 'slam', 'zman:zip': 'sig:zip', 'zman:bounce': 'sig:bounce' };
 
 // ---------- the classroom ----------
@@ -89,7 +91,8 @@ export function createSchool(ctx, api) {
   const poseR = newPose(), poseL = newPose(), jR = newJoints(), jL = newJoints();
   let built = null, list = [], idx = -1, id = null, move = null, got = 0, stepT = 0, playT = 0, doneT = 0, loop = 0, armed = false, wingT = 0, cardDirty = true, tip = '', tipT = 0, lostT = 0, core = false, startWait = 0, resume = 0, good = 0;
   const queue = []; let quietT = 0;
-  const say = (t, s = 5) => { try { ctx.say(t, 'Odessa', s); } catch (e) {} };
+  // the school's own lines replace each other, so Odessa always talks about the move on the card
+  const line = (key, keep) => { try { if (key) ctx.sys.vo?.line?.(key, 0, { tag: 'school', replace: !keep }); } catch (e) {} };
 
   function build() {
     if (built) return built;
@@ -147,17 +150,17 @@ export function createSchool(ctx, api) {
   function begin(i) {
     idx = i; id = list[i]; move = MOVES[id]; got = 0; stepT = playT = doneT = wingT = loop = 0; armed = false; tip = ''; cardDirty = true; if (core) resume = i;
     const B = built; B.g.visible = true; B.bull.visible = !!move.target; B.bull.scale.setScalar(1); B.ring.visible = false; B.bubbles.forEach(b => { b.visible = id === 'pinch'; b.scale.setScalar(1); b.userData.pop = 0; });
-    say(move.say, 6);
+    const first = core && i === 0; if (first) line('hand.start'); line(VOICE[id], first);
   }
   function hit() { // one success
     if (doneT > 0 || !move) return; got++; good = 1; cardDirty = true; api.sfx('spark', 'select');
-    if (got >= move.need) { doneT = 1.6; api.sfx('container', 'select'); settings.moves = settings.moves || {}; settings.moves[id] = 1; ctx.saveSettings(); if (id === 'heart') say('Now you know the way out.', 4); sparkle(0xffe07a, 26); }
+    if (got >= move.need) { doneT = 1.6; api.sfx('container', 'select'); settings.moves = settings.moves || {}; settings.moves[id] = 1; ctx.saveSettings(); if (!core || id === 'pinch' || id === 'fold') line('hand.good'); sparkle(0xffe07a, 26); }
   }
   function sparkle(color, n) { try { built.card.getWorldPosition(_w); ctx.sys.fx?.sparks?.(_w, _d.set(0, 1, 0), n, color); } catch (e) {} }
   function next() { if (idx + 1 < list.length) begin(idx + 1); else finish(true); }
   function finish(all) {
     const was = core; S.active = false; list = []; id = null; move = null; if (built) { built.g.visible = false; built.ring.visible = false; }
-    if (was) { settings.schoolDone = true; resume = 0; ctx.saveSettings(); if (all) say('You are ready to fly. More moves are on the Hand Signs page of your menu.', 6); }
+    if (was) { settings.schoolDone = true; resume = 0; ctx.saveSettings(); if (all) { line('hand.done'); bus.emit('toast', 'More moves: Hand Signs in your menu'); } }
   }
   function placeRing() {
     const R = built.ring, r = ctx.rig, a = r.rotation.y + ctx.flight.yawBias + (got === 2 ? 0.55 : 0), d = got === 2 ? 34 : 26; camera.getWorldPosition(_w);
@@ -200,7 +203,7 @@ export function createSchool(ctx, api) {
         if (queue.length && !(ctx.raids && ctx.raids.alive > 0)) { quietT += dt; if (quietT > 7) { quietT = 0; S.start(queue.shift()); } }
         return;
       }
-      const B = built; B.g.visible = ready; if (id !== 'wing' || !ready) B.ring.visible = false; if (!ready) return;
+      const B = built; if (B.g.visible && !ready) ctx.sys.vo?.drop?.('school'); B.g.visible = ready; if (id !== 'wing' || !ready) B.ring.visible = false; if (!ready) return;
       stepT += dt; good = Math.max(0, good - dt * 1.4);
       S.loose = stepT > 12; loop += dt / (move.secs * (S.loose ? 1.6 : 1)); if (loop > 1) loop -= 1;
       // the class sits in front of the chair, never glued to your head

@@ -1,0 +1,575 @@
+{
+ "units": "metres",
+ "up": "+Y",
+ "front": "+Z",
+ "origin": "base centre",
+ "models": {
+  "astronaut": {
+   "triangles": 14772,
+   "bytes": 889096,
+   "size": [
+    1.08,
+    1.88,
+    0.71
+   ],
+   "parts": [
+    "astronaut",
+    "visor"
+   ],
+   "materials": [
+    "atlas",
+    "paint",
+    "light_helmet",
+    "light_screen",
+    "visor"
+   ]
+  },
+  "bench": {
+   "triangles": 3616,
+   "bytes": 213640,
+   "size": [
+    1.8,
+    0.95,
+    0.74
+   ],
+   "parts": [
+    "bench"
+   ],
+   "materials": [
+    "atlas"
+   ]
+  },
+  "bin": {
+   "triangles": 1888,
+   "bytes": 155592,
+   "size": [
+    0.62,
+    1.18,
+    0.62
+   ],
+   "parts": [
+    "bin"
+   ],
+   "materials": [
+    "atlas"
+   ]
+  },
+  "brass_rail": {
+   "triangles": 3728,
+   "bytes": 230908,
+   "size": [
+    2.75,
+    1.08,
+    0.35
+   ],
+   "parts": [
+    "posts",
+    "rope"
+   ],
+   "materials": [
+    "atlas"
+   ]
+  },
+  "buoy": {
+   "triangles": 3040,
+   "bytes": 243300,
+   "size": [
+    2.18,
+    3.95,
+    2.18
+   ],
+   "parts": [
+    "buoy",
+    "lamp"
+   ],
+   "materials": [
+    "atlas",
+    "light_lamp"
+   ]
+  },
+  "bus_stop": {
+   "triangles": 3264,
+   "bytes": 402452,
+   "size": [
+    4.45,
+    2.93,
+    1.66
+   ],
+   "parts": [
+    "frame",
+    "panes"
+   ],
+   "materials": [
+    "atlas",
+    "light_shelter",
+    "glass"
+   ]
+  },
+  "car_sedan": {
+   "triangles": 10272,
+   "bytes": 643336,
+   "size": [
+    2.37,
+    1.54,
+    4.99
+   ],
+   "parts": [
+    "body",
+    "wheel_fl",
+    "wheel_fr",
+    "wheel_rl",
+    "wheel_rr"
+   ],
+   "materials": [
+    "paint",
+    "atlas",
+    "glass",
+    "light_front",
+    "light_amber",
+    "light_rear"
+   ]
+  },
+  "car_taxi": {
+   "triangles": 11096,
+   "bytes": 693500,
+   "size": [
+    2.37,
+    1.68,
+    4.99
+   ],
+   "parts": [
+    "body",
+    "sign",
+    "wheel_fl",
+    "wheel_fr",
+    "wheel_rl",
+    "wheel_rr"
+   ],
+   "materials": [
+    "paint",
+    "atlas",
+    "glass",
+    "light_front",
+    "light_amber",
+    "light_rear",
+    "sign_light"
+   ]
+  },
+  "car_truck": {
+   "triangles": 11769,
+   "bytes": 742428,
+   "size": [
+    2.59,
+    2.95,
+    6.38
+   ],
+   "parts": [
+    "body",
+    "wheel_fl",
+    "wheel_fr",
+    "wheel_rl",
+    "wheel_rr"
+   ],
+   "materials": [
+    "paint",
+    "atlas",
+    "glass",
+    "light_front",
+    "light_amber",
+    "light_rear"
+   ]
+  },
+  "car_van": {
+   "triangles": 11604,
+   "bytes": 661916,
+   "size": [
+    2.5,
+    2.37,
+    5.46
+   ],
+   "parts": [
+    "body",
+    "wheel_fl",
+    "wheel_fr",
+    "wheel_rl",
+    "wheel_rr"
+   ],
+   "materials": [
+    "paint",
+    "atlas",
+    "glass",
+    "light_front",
+    "light_amber",
+    "light_rear"
+   ]
+  },
+  "cargo_container": {
+   "triangles": 4826,
+   "bytes": 535296,
+   "size": [
+    2.48,
+    2.59,
+    6.14
+   ],
+   "parts": [
+    "cargo_container"
+   ],
+   "materials": [
+    "paint",
+    "atlas"
+   ]
+  },
+  "fern": {
+   "triangles": 340,
+   "bytes": 95344,
+   "size": [
+    1.57,
+    0.62,
+    1.72
+   ],
+   "parts": [
+    "fronds"
+   ],
+   "materials": [
+    "fronds"
+   ]
+  },
+  "fishing_boat": {
+   "triangles": 10163,
+   "bytes": 791216,
+   "size": [
+    4.44,
+    5.52,
+    10.9
+   ],
+   "parts": [
+    "fishing_boat"
+   ],
+   "materials": [
+    "paint",
+    "atlas",
+    "glass",
+    "light_port",
+    "light_starboard",
+    "light_mast"
+   ]
+  },
+  "hydrant": {
+   "triangles": 2052,
+   "bytes": 180044,
+   "size": [
+    0.53,
+    0.84,
+    0.46
+   ],
+   "parts": [
+    "hydrant"
+   ],
+   "materials": [
+    "atlas"
+   ]
+  },
+  "lighthouse": {
+   "triangles": 8424,
+   "bytes": 684696,
+   "size": [
+    7.0,
+    20.59,
+    7.62
+   ],
+   "parts": [
+    "tower",
+    "panes",
+    "lamp"
+   ],
+   "materials": [
+    "atlas",
+    "window",
+    "glass",
+    "light_lamp"
+   ]
+  },
+  "log_fallen": {
+   "triangles": 1732,
+   "bytes": 708752,
+   "size": [
+    4.69,
+    1.18,
+    1.39
+   ],
+   "parts": [
+    "log"
+   ],
+   "materials": [
+    "atlas"
+   ]
+  },
+  "mailbox": {
+   "triangles": 1432,
+   "bytes": 123424,
+   "size": [
+    0.62,
+    1.33,
+    0.6
+   ],
+   "parts": [
+    "mailbox"
+   ],
+   "materials": [
+    "atlas"
+   ]
+  },
+  "rock_a": {
+   "triangles": 1330,
+   "bytes": 264856,
+   "size": [
+    1.58,
+    1.13,
+    1.19
+   ],
+   "parts": [
+    "rock_a"
+   ],
+   "materials": [
+    "atlas"
+   ]
+  },
+  "rock_b": {
+   "triangles": 1536,
+   "bytes": 286196,
+   "size": [
+    2.57,
+    0.75,
+    1.95
+   ],
+   "parts": [
+    "rock_b"
+   ],
+   "materials": [
+    "atlas"
+   ]
+  },
+  "satellite": {
+   "triangles": 6488,
+   "bytes": 664028,
+   "size": [
+    10.6,
+    3.38,
+    2.61
+   ],
+   "parts": [
+    "bus",
+    "panel_l",
+    "panel_r"
+   ],
+   "materials": [
+    "atlas"
+   ]
+  },
+  "street_light": {
+   "triangles": 1252,
+   "bytes": 110408,
+   "size": [
+    0.48,
+    7.42,
+    2.34
+   ],
+   "parts": [
+    "street_light"
+   ],
+   "materials": [
+    "atlas",
+    "light_lamp"
+   ]
+  },
+  "stump": {
+   "triangles": 1304,
+   "bytes": 272484,
+   "size": [
+    1.55,
+    0.71,
+    1.57
+   ],
+   "parts": [
+    "stump"
+   ],
+   "materials": [
+    "atlas"
+   ]
+  },
+  "teller_desk": {
+   "triangles": 9704,
+   "bytes": 730612,
+   "size": [
+    3.14,
+    2.08,
+    0.86
+   ],
+   "parts": [
+    "desk",
+    "panes"
+   ],
+   "materials": [
+    "atlas",
+    "light_lamp",
+    "glass"
+   ]
+  },
+  "traffic_light": {
+   "triangles": 2224,
+   "bytes": 181312,
+   "size": [
+    4.6,
+    5.86,
+    0.7
+   ],
+   "parts": [
+    "traffic_light",
+    "lamp_red",
+    "lamp_amber",
+    "lamp_green"
+   ],
+   "materials": [
+    "atlas",
+    "light_walk",
+    "light_red",
+    "light_amber",
+    "light_green"
+   ]
+  },
+  "tram": {
+   "triangles": 10548,
+   "bytes": 781736,
+   "size": [
+    2.84,
+    4.27,
+    15.25
+   ],
+   "parts": [
+    "tram"
+   ],
+   "materials": [
+    "paint",
+    "atlas",
+    "glass",
+    "light_front",
+    "light_sign",
+    "light_rear"
+   ]
+  },
+  "tree_broadleaf": {
+   "triangles": 2264,
+   "bytes": 336144,
+   "size": [
+    7.29,
+    8.78,
+    8.21
+   ],
+   "parts": [
+    "trunk",
+    "foliage"
+   ],
+   "materials": [
+    "bark",
+    "leaves"
+   ]
+  },
+  "tree_broadleaf_far": {
+   "triangles": 4,
+   "bytes": 251608,
+   "size": [
+    9.06,
+    8.78,
+    9.06
+   ],
+   "parts": [
+    "tree_broadleaf_far"
+   ],
+   "materials": [
+    "impostor"
+   ]
+  },
+  "tree_conifer_a": {
+   "triangles": 4682,
+   "bytes": 492020,
+   "size": [
+    7.8,
+    16.11,
+    7.59
+   ],
+   "parts": [
+    "trunk",
+    "foliage"
+   ],
+   "materials": [
+    "bark",
+    "needles"
+   ]
+  },
+  "tree_conifer_a_far": {
+   "triangles": 4,
+   "bytes": 152652,
+   "size": [
+    8.06,
+    16.11,
+    8.06
+   ],
+   "parts": [
+    "tree_conifer_a_far"
+   ],
+   "materials": [
+    "impostor"
+   ]
+  },
+  "tree_conifer_b": {
+   "triangles": 3738,
+   "bytes": 483604,
+   "size": [
+    6.34,
+    10.4,
+    6.07
+   ],
+   "parts": [
+    "trunk",
+    "foliage"
+   ],
+   "materials": [
+    "bark",
+    "needles"
+   ]
+  },
+  "tree_conifer_b_far": {
+   "triangles": 4,
+   "bytes": 243588,
+   "size": [
+    6.79,
+    9.61,
+    6.79
+   ],
+   "parts": [
+    "tree_conifer_b_far"
+   ],
+   "materials": [
+    "impostor"
+   ]
+  },
+  "vault_door": {
+   "triangles": 8610,
+   "bytes": 678264,
+   "size": [
+    3.86,
+    3.32,
+    0.5
+   ],
+   "parts": [
+    "frame",
+    "wheel_handle",
+    "door"
+   ],
+   "materials": [
+    "atlas"
+   ]
+  }
+ },
+ "total_bytes": 13924452
+}

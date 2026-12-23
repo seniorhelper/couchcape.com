@@ -37,7 +37,7 @@ export default function make(K) {
 
   function aimBall(h, speed, out) { // aim help: lead gently toward the best foe within 15 degrees, with arc
     const t = K.pick(h.origin, h.dir, 0.966, 110); if (!t) { out.copy(h.dir).multiplyScalar(speed); return null; }
-    K.mid(t, _b); const d = _b.distanceTo(h.origin); out.subVectors(_b, h.origin).normalize().multiplyScalar(speed); out.y += 0.5 * 3.2 * (d / speed); return t;
+    K.mid(t, _b); const d = _b.distanceTo(h.origin); out.subVectors(_b, h.origin).normalize().multiplyScalar(speed); out.y += K.grav() * 0.5 * 3.2 * (d / speed); return t;
   }
 
   return {
@@ -53,7 +53,7 @@ export default function make(K) {
     hold(dt, h) {
       const i = h.i, hex = hexOf();
       if (h.slot === 'charged') { // breathing, crackling ball that sits just above the palm
-        const k = Math.min(1, h.t / FULL), size = 0.025 + 0.085 * (1 - (1 - k) * (1 - k)) + (k >= 1 ? Math.sin(K.time * 14) * 0.004 : 0); _a.copy(h.origin); _a.y += size * 0.9; _n.set(0, 0, 0); if (cup[i]) show(cup[i], _a, _n, size, k, dt, hex); K.glow(i, _a, hex, 0.35 + k * 0.75); K.dial(i, _a, hex, k); K.ctx.SFX.fireLoop?.(0.25 + k * 0.5, _a, i); return;
+        const k = Math.min(1, h.t / FULL), size = 0.025 + 0.085 * (1 - (1 - k) * (1 - k)) + (k >= 1 ? Math.sin(K.time * 14) * 0.004 : 0); _a.copy(h.origin); _a.y += size * 0.9; _n.set(0, 0, 0); if (cup[i]) show(cup[i], _a, _n, size, k, dt, hex); if (!cup[i]) { K.glow(i, _a, hex, 0.35 + k * 0.75); K.dial(i, _a, hex, k); } /* the real fireball shows its own charge by size; the flat dial is only a fallback */ K.ctx.SFX.fireLoop?.(0.25 + k * 0.5, _a, i); return;
       }
       if (h.slot !== 'stream' && h.slot !== 'beam') return;
       tick[i] -= dt; const check = tick[i] <= 0; if (check) tick[i] = 0.12;
@@ -77,14 +77,14 @@ export default function make(K) {
       if (h.cancel || !K.safe(h.origin, h.dir, 60, 1.6)) { drop(v); K.burst(h.origin, 10, hexOf(), 0.7, 0.06, 0.5, -1); K.sfx('sizzle', h.origin, 0.5); return; }
       const hand = h.vel.length(), speed = Math.min(52, 20 + hand * 9 + k * 6); let t = null;
       if (hand > 0.6) { _n.copy(h.vel).divideScalar(hand); if (_n.dot(h.dir) > 0.35) { _b.copy(h.dir); h.dir.lerp(_n, 0.45).normalize(); } } // the throw shapes the shot
-      t = aimBall(h, speed, _a); if (!t) _a.y += 2.2; _b.copy(h.origin); _b.y += size * 0.5; launch(_b, _a, size, true, v, t);
+      t = aimBall(h, speed, _a); if (!t) _a.y += 2.2 * K.grav(); _b.copy(h.origin); _b.y += size * 0.5; launch(_b, _a, size, true, v, t);
       K.sfx('fireWhoosh', h.origin, 1); K.recoil(i, h.dir); K.flash(h.origin, hexOf(), 0.7); K.burst(h.origin, 16, hexOf(), 4, 0.08, 0.5, 0, h.dir, 0.5);
     },
     update(dt) {
       for (const b of balls) {
         if (!b.on) continue; b.life -= dt; b.prev.copy(b.pos);
-        if (b.tg && K.aimable(b.tg)) { K.mid(b.tg, _a).sub(b.pos).normalize().multiplyScalar((b.vis.fx ? b.vis.fx.vel : b.vel).length()); b.vel.lerp(_a, Math.min(1, dt * 1.8)); } if (b.vis.fx) { b.pos.copy(b.vis.fx.pos); if (!b.vis.fx.alive) { end(b); continue; } if (b.tg && K.aimable(b.tg)) b.vis.fx.vel.lerp(_a, Math.min(1, dt * 1.8)); continue; } // fx flies it, bursts it and does the hits; we only steer
-        b.vel.y -= 3.2 * dt; b.pos.addScaledVector(b.vel, dt);
+        if (b.tg && K.aimable(b.tg)) { K.mid(b.tg, _a).sub(b.pos).normalize().multiplyScalar((b.vis.fx ? b.vis.fx.vel : b.vel).length()); b.vel.lerp(_a, Math.min(1, dt * 1.8)); } if (b.vis.fx) { b.pos.copy(b.vis.fx.pos); if (!K.grav()) b.vis.fx.vel.y += 3.2 * dt; if (!b.vis.fx.alive) { end(b); continue; } if (b.tg && K.aimable(b.tg)) b.vis.fx.vel.lerp(_a, Math.min(1, dt * 1.8)); continue; } // fx flies it, bursts it and does the hits; we only steer
+        b.vel.y -= 3.2 * K.grav() * dt; b.pos.addScaledVector(b.vel, dt);
         show(b.vis, b.pos, b.vel, b.size, 1, dt, b.hex); b.trail -= dt; if (b.trail <= 0) { b.trail = 0.07; if (b.big && b.real) K.tryFx('smoke', b.pos, { size: b.size * 1.6, life: 1.4, rise: 0.4, dark: true }); }
         const len = _n.subVectors(b.pos, b.prev).length(); if (len > 1e-4) { _n.divideScalar(len); K.trace(b.prev, _n, len + b.size, 0, hit); if (hit.target || hit.ground) { b.pos.copy(hit.point); _b.copy(hit.normal); blow(b, hit.target, _b, hit.ground); continue; } }
         if (b.life <= 0) blow(b, null, UP, false);

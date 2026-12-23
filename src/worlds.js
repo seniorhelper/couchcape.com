@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { bus, settings, DIFF } from './core.js';
 import { SFX } from './audio.js';
 import { react, kindOf } from './enemies.js';
+import { isRealistic } from './art/citizens.js';
 
 // Levels. The first four keep their order (world offsets depend on it); new ones go at the end.
 export const LEVEL_IDS = ['shatterbelt', 'lumen', 'mudlark', 'paradox', 'metro', 'ocean', 'summit', 'orbit'];
@@ -16,6 +17,8 @@ export const LEVEL_IDS = ['shatterbelt', 'lumen', 'mudlark', 'paradox', 'metro',
 // Mission ids for the newer worlds are '<worldId>-<name>', which is how they are counted.
 let levelCache = null, activeId = null; // set by progress.js so a level with dispose() can be released and rebuilt
 export function setLevelCache(cache, getActive) { levelCache = cache; activeId = getActive; }
+let replay = null; // missions.js: { world, goal } to be set up fresh on the next arrival, so a finished job can be played again
+export function setReplay(world, goal) { replay = world ? { world, goal } : null; }
 export const MINIBOSS_KIND = { shatterbelt: 'foreman', lumen: 'duchess', mudlark: 'golem', paradox: 'distorter', metro: 'foreman', ocean: 'distorter', summit: 'golem', orbit: 'duchess' }; // built.miniBoss.kind overrides
 let MB = null; export async function loadMiniBossArt() { try { MB = (await import('./art/minibosses.js')).MINIBOSSES; } catch (e) { console.warn('miniboss art missing', e); } }
 
@@ -113,18 +116,21 @@ export class WorldRun {
     // goals (see the clear rule at the top); progress from earlier visits is restored
     this.goals = Array.isArray(built.goals) && built.goals.length ? built.goals : null;
     const saved = ((ctx.progress.goals || (ctx.progress.goals = {}))[def.id] || []);
-    for (const g of this.goals || []) if (saved.includes(g.id)) g.done = true;
-    this.seen = new Set((this.goals || []).filter(g => g.done).map(g => g.id));
+    const again = replay && replay.world === def.id ? replay.goal : null; replay = null;
+    for (const g of this.goals || []) if (saved.includes(g.id) && g.id !== again) g.done = true;
+    this.seen = new Set((this.goals || []).filter(g => g.done || g.id === again).map(g => g.id));
     // secrets
     (built.secrets || []).forEach((p, i) => {
       const key = `${def.id}:${i}`; if (ctx.progress.pieces.includes(key)) return;
       const m = new THREE.Mesh(pieceGeo, pieceMat); m.position.copy(p); m.userData = { gazeable: true, dwell: true, piece: key }; scene.add(m); this.pieces.push(m);
     });
     // illusion plaques: look at an illusion to learn how your brain got tricked
-    this.plaques = (built.plaques || []).filter(m => m && m.userData && m.userData.plaque);
-    for (const m of this.plaques) { m.userData.gazeable = true; m.userData.dwell = true; m.userData.dwellTime = 1.6; }
-    // hover pad: a soft glowing disc under your seat at the arrival point (seated reference, comfort)
-    if (built.arrival) {
+    const signs = (built.plaques || []).concat(built.signPlaques || []).filter(m => m && m.userData && m.userData.plaque);
+    for (const m of signs) { m.userData.gazeable = true; m.userData.dwell = true; if (!m.userData.dwellTime) m.userData.dwellTime = 1.6; }
+    const own = Array.isArray(built.gazeTargets) ? built.gazeTargets : []; this.plaques = signs.filter(m => !own.includes(m)); // the level may already list its signs
+    this.targets = []; this.dirty = true;
+    // hover pad: a soft glowing disc under your seat at the arrival point (seated reference, comfort). The photographic worlds have real ground instead.
+    if (built.arrival && !isRealistic(def.id)) {
       const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.5, 0.12, 40), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: new THREE.Color(def.color || '#7cf4ff'), emissiveIntensity: 0.35, roughness: 0.3, transparent: true, opacity: 0.85 }));
       pad.position.copy(built.arrival.pos); pad.position.y -= 1.3; scene.add(pad); this.pad = pad;
     }
@@ -133,6 +139,10 @@ export class WorldRun {
   }
   missionCount() { const p = this.def.id + '-'; let n = 0; for (const id of this.ctx.progress.medals || []) if (id.startsWith(p)) n++; return n; }
   goalsLeft() { return this.goals ? this.goals.filter(g => !g.done) : []; }
+  flagPeople() { // powers never fire at people: mark the level's own crowd (they appear a few at a time)
+    const L = this.w.people; if (!Array.isArray(L)) return;
+    for (let i = 0; i < L.length; i++) { const p = L[i], o = p && (p.group || (p.h && p.h.group) || p.root || p.obj); if (o && o.userData && !o.userData.person) o.userData.person = true; }
+  }
   checkGoals() {
     const P = this.ctx.progress, cleared = P.worlds.includes(this.def.id);
     if (this.goals) {
@@ -171,12 +181,12 @@ export class WorldRun {
     const b = makeBeacon(new THREE.Color(this.def.color || '#7cf4ff').getHex());
     const dir = new THREE.Vector3().subVectors(target, head).setY(0).normalize();
     b.position.copy(head).addScaledVector(dir, 7); b.lookAt(head);
-    b.userData.target = target.clone(); this.scene.add(b); this.beacon = b;
+    b.userData.target = target.clone(); this.scene.add(b); this.beacon = b; this.dirty = true;
     bus.emit('toast', 'A Seam Beacon opened — look at it and pinch to hop.');
   }
   useBeacon() {
     if (!this.beacon) return; // already used (double pinch / dwell race)
-    const t = this.beacon.userData.target; this.scene.remove(this.beacon); this.beacon = null;
+    const t = this.beacon.userData.target; this.scene.remove(this.beacon); this.beacon = null; this.dirty = true;
     const view = t.clone(); view.y += 4; const from = this.ctx.headPos(); const back = new THREE.Vector3().subVectors(from, t).setY(0).normalize();
     view.addScaledVector(back, 26);
     this.ctx.hop({ pos: view, look: t, id: this.def.id, keepWorld: true });
@@ -199,21 +209,24 @@ export class WorldRun {
     this.done = true; this.ctx.say(this.w.lesson || 'World restored!', 'Odessa', 7); bus.emit('worldCleared', this.def.id);
   }
   collectPiece(m) {
-    this.scene.remove(m); this.pieces.splice(this.pieces.indexOf(m), 1); // pieces share pieceGeo/pieceMat (module-level): never disposed here
+    this.scene.remove(m); this.pieces.splice(this.pieces.indexOf(m), 1); this.dirty = true; // pieces share pieceGeo/pieceMat (module-level): never disposed here
     this.ctx.progress.pieces.push(m.userData.piece); this.ctx.heart.addShard(); SFX.container(); bus.emit('toast', 'Heart Piece found!'); bus.emit('saveProgress');
   }
   update(dt, t, head) {
     if (this.w.update) this.w.update(dt, t, head);
-    this.checkT -= dt; if (this.checkT <= 0) { this.checkT = 0.5; this.checkGoals(); }
+    this.checkT -= dt; if (this.checkT <= 0) { this.checkT = 0.5; this.checkGoals(); this.flagPeople(); }
     if (this.beacon) this.beacon.update(t);
     for (const m of this.pieces) { m.rotation.y += dt * 1.2; if (m.position.distanceToSquared(head) < 9) { this.collectPiece(m); break; } }
   }
-  get gazeTargets() { const a = this.pieces.concat(this.plaques); if (this.beacon) a.push(this.beacon); return a; }
+  get gazeTargets() { // read every frame: the list is only rebuilt when something changed
+    const a = this.targets; if (this.dirty) { this.dirty = false; a.length = 0; for (const m of this.pieces) a.push(m); for (const m of this.plaques) a.push(m); if (this.beacon) a.push(this.beacon); }
+    return a;
+  }
   dispose() { if (this.pad) { this.scene.remove(this.pad); this.pad.geometry.dispose(); this.pad.material.dispose(); this.pad = null; } if (this.beacon) { this.scene.remove(this.beacon); this.beacon.traverse(c => { if (c.geometry) c.geometry.dispose(); if (c.material && c.material.dispose) c.material.dispose(); }); this.beacon = null; } for (const m of this.pieces) this.scene.remove(m); this.pieces = [];
-    // release a level that knows how to clean up, only when we really left it (main rebuilds it on the next visit)
-    if (this.w.dispose && levelCache && levelCache[this.def.id] === this.w && activeId && activeId() !== this.def.id) {
+    // release a level that knows how to clean up, only when we really left it (main rebuilds it on the next visit) or a fresh copy took its place (replay)
+    if (this.w.dispose && levelCache && ((levelCache[this.def.id] === this.w && activeId && activeId() !== this.def.id) || (levelCache[this.def.id] && levelCache[this.def.id] !== this.w))) {
       try { this.w.dispose(); } catch (e) { console.warn('level dispose failed', this.def.id, e); }
       if (this.w.root) this.scene.remove(this.w.root);
-      delete levelCache[this.def.id];
+      if (levelCache[this.def.id] === this.w) delete levelCache[this.def.id];
     } }
 }

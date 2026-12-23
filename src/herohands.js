@@ -270,18 +270,18 @@ function mirrorGeo(g) {
 // Original gauntlet designs, one per hero. suit = darker under-glove, armor = plates, trim = cuffs/rims, glow = power inlays.
 export const STYLES = {
   ribbon:   { suit: 0x22308a, suit2: 0x3a54c4, armor: 0x2f5cf0, armor2: 0x9cc0ff, trim: 0xf2f7ff, glow: 0x8fdcff, glow2: 0xffffff, metal: 0.55, rough: 0.26, suitRough: 0.6, knuckle: 'dome', bracer: 'smooth', plateSides: 8, capSides: 8 },
-  chrona:   { suit: 0x6a3c1e, suit2: 0x9a6030, armor: 0xf6a030, armor2: 0xffe0a0, trim: 0xf4ecd8, glow: 0xffc85a, glow2: 0xfff4d0, metal: 0.5, rough: 0.32, suitRough: 0.5, knuckle: 'gear', bracer: 'ivory', plateSides: 8, capSides: 8 },
+  chrona:   { suit: 0x0c3a40, suit2: 0x17626c, armor: 0xffb82e, armor2: 0xffe0a0, trim: 0xf6eedc, glow: 0xffc85a, glow2: 0xfff4d0, metal: 0.5, rough: 0.32, suitRough: 0.5, knuckle: 'gear', bracer: 'ivory', plateSides: 8, capSides: 8 },
   prism:    { suit: 0x2c2078, suit2: 0x4a3ab0, armor: 0xa87aff, armor2: 0xeadcff, trim: 0xf5c04a, glow: 0xd890ff, glow2: 0x9ff4ff, metal: 0.4, rough: 0.12, suitRough: 0.45, flat: true, knuckle: 'gem', bracer: 'facet', plateSides: 4, capSides: 6 },
   verdant:  { suit: 0x2a5234, suit2: 0x4a8450, armor: 0x3e4a44, armor2: 0x6c7a70, trim: 0x8fe03c, glow: 0xb9ff3c, glow2: 0xeaffb8, metal: 0.3, rough: 0.5, suitRough: 0.7, knuckle: 'leaf', bracer: 'smooth', plateSides: 8, capSides: 8 },
-  fold:     { suit: 0x5a4844, suit2: 0x806660, armor: 0xf7f1e6, armor2: 0xffd9c6, trim: 0xff8a6b, glow: 0xff7a55, glow2: 0xffd2b8, metal: 0.0, rough: 0.8, suitRough: 0.75, flat: true, knuckle: 'fold', bracer: 'shingle', plateSides: 3, capSides: 5 },
-  tinker:   { suit: 0x5b3320, suit2: 0x80502e, armor: 0xd99a3c, armor2: 0xf6cc6a, trim: 0x7e1526, glow: 0x7ff3ff, glow2: 0xeaffff, metal: 0.5, rough: 0.36, suitRough: 0.55, knuckle: 'rivet', bracer: 'smooth', plateSides: 8, capSides: 8 },
+  fold:     { suit: 0x23222e, suit2: 0x403e50, armor: 0xfffaf0, armor2: 0xffe4da, trim: 0xff5a42, glow: 0xff7a55, glow2: 0xffd2b8, metal: 0.0, rough: 0.8, suitRough: 0.75, flat: true, knuckle: 'fold', bracer: 'shingle', plateSides: 3, capSides: 5 },
+  tinker:   { suit: 0x6a3d22, suit2: 0x8a5532, armor: 0xe0a03a, armor2: 0xf6cc6a, trim: 0xc8242e, glow: 0x6af0ff, glow2: 0xeaffff, metal: 0.5, rough: 0.36, suitRough: 0.55, knuckle: 'rivet', bracer: 'smooth', plateSides: 8, capSides: 8 },
   starling: { suit: 0x1c1850, suit2: 0x342c86, armor: 0x24306e, armor2: 0x5a6cc8, trim: 0xffc83d, glow: 0xffd56a, glow2: 0xfff8e0, metal: 0.62, rough: 0.28, suitRough: 0.55, knuckle: 'dome', bracer: 'smooth', plateSides: 8, capSides: 8 },
   zman:      { suit: 0x0f2f9c, suit2: 0x2a5fe0, armor: 0xe0a21c, armor2: 0xffdf7a, trim: 0xf4c33a, glow: 0x6fd0ff, glow2: 0xf2fbff, metal: 0.78, rough: 0.27, suitRough: 0.6, knuckle: 'block', bracer: 'smooth', plateSides: 8, capSides: 8 },
-  gloop:     { suit: 0x3fc41a, suit2: 0x8cff3c, armor: 0x5ce022, armor2: 0xc8ff7a, trim: 0x2fa616, glow: 0xd8ff8a, glow2: 0xf8ffe0, metal: 0.0, rough: 0.08, suitRough: 0.08, knuckle: 'drop', bracer: 'slime', plateSides: 8, capSides: 8 },
-  kindle:    { suit: 0x2a1210, suit2: 0x5a2014, armor: 0x7c1c10, armor2: 0xe2521c, trim: 0xf08a24, glow: 0xff8a24, glow2: 0xffe2a0, metal: 0.35, rough: 0.42, suitRough: 0.75, knuckle: 'dome', bracer: 'smooth', plateSides: 8, capSides: 8 },
+  gloop:     { suit: 0x22a81a, suit2: 0x5ae030, armor: 0x2fc41e, armor2: 0x86f03a, trim: 0x0b8a2a, glow: 0xd8ff8a, glow2: 0xf8ffe0, metal: 0.0, rough: 0.08, suitRough: 0.08, knuckle: 'drop', bracer: 'slime', plateSides: 8, capSides: 8 },
+  kindle:    { suit: 0x24191a, suit2: 0x3a2829, armor: 0x4a3838, armor2: 0x6e5552, trim: 0xb8552a, glow: 0xff5a10, glow2: 0xffc27a, metal: 0.35, rough: 0.42, suitRough: 0.75, knuckle: 'dome', bracer: 'smooth', plateSides: 8, capSides: 8 },
   frostbyte: { suit: 0x16406e, suit2: 0x3f86bd, armor: 0x7fc4ea, armor2: 0xeefaff, trim: 0xcfe6f4, glow: 0x9ff0ff, glow2: 0xffffff, metal: 0.25, rough: 0.2, suitRough: 0.6, flat: true, knuckle: 'gem', bracer: 'facet', plateSides: 5, capSides: 6 },
-  boing:     { suit: 0x8c1a5c, suit2: 0xd83a92, armor: 0xff5fa8, armor2: 0xffb0d6, trim: 0x25d0c8, glow: 0xfff06a, glow2: 0xffffff, metal: 0.0, rough: 0.34, suitRough: 0.42, knuckle: 'dome', bracer: 'coil', plateSides: 8, capSides: 8 },
-  zipp:      { suit: 0x17181f, suit2: 0x3a3d4c, armor: 0xf5c814, armor2: 0xfff08a, trim: 0xe8ecf4, glow: 0x7fe9ff, glow2: 0xffffff, metal: 0.45, rough: 0.24, suitRough: 0.5, knuckle: 'fin', bracer: 'smooth', plateSides: 6, capSides: 6 }
+  boing:     { suit: 0xd8420f, suit2: 0xff5a1e, armor: 0xff3d96, armor2: 0xff8fc2, trim: 0x10c4c0, glow: 0xffc21a, glow2: 0xffffff, metal: 0.0, rough: 0.34, suitRough: 0.42, knuckle: 'dome', bracer: 'coil', plateSides: 8, capSides: 8 },
+  zipp:      { suit: 0x17181f, suit2: 0x3a3d4c, armor: 0xe4ff1c, armor2: 0xf2ff96, trim: 0xb8c4d0, glow: 0x3ae8ff, glow2: 0xffffff, metal: 0.45, rough: 0.24, suitRough: 0.5, knuckle: 'fin', bracer: 'smooth', plateSides: 6, capSides: 6 }
 };
 const FORE = 25; // extra bone: forearm
 

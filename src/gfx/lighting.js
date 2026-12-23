@@ -53,7 +53,7 @@ export const PRESETS = {
   },
   summit: {
     sky: 'real', air: { mie: 0.35, alt: 3.2, cirrus: 0.75, ground: 0xb9c6d6 }, haze: 0.7, hazeW: 10, envSize: 128, seaSky: [0x20549c, 0xa9c4e2],
-    sunDir: [-0.58, 0.46, -0.67], sunColor: 0xffefd8, sunI: 4.0, hemiSky: 0xa8c8f4, hemiGround: 0xb7c3d4, hemiI: 0.62, fogSun: 0xffdcae, fogSunAmt: 0.22,
+    sunDir: [0.76, 0.52, -0.1] /* fixed: the level's baked shadows use this exact sun */, sunColor: 0xffefd8, sunI: 4.0, hemiSky: 0xa8c8f4, hemiGround: 0xb7c3d4, hemiI: 0.62, fogSun: 0xffdcae, fogSunAmt: 0.22,
     fog: { color: 0xa6c0de, near: 220, far: 4000 }, bg: 0xa6c0de, tone: THREE.ACESFilmicToneMapping, exposure: 0.92, env: 0.8,
   },
   forest: {
@@ -62,7 +62,7 @@ export const PRESETS = {
     fog: { color: 0xa7b5a8, near: 6, far: 230 }, bg: 0xa7b5a8, tone: THREE.ACESFilmicToneMapping, exposure: 1.02, env: 0.55,
   },
   orbit: {
-    sky: 'stars', sunDir: [0.78, 0.30, 0.55], sunColor: 0xfffaf2, sunI: 4.6, hemiSky: 0x0c1220, hemiGround: 0x3f6fa8, hemiI: 0.42, seaSky: [0x05070c, 0x26466e],
+    sky: 'stars', starLimit: 5.6, starSize: 0.68, starGain: 0.5, /* fewer, finer stars: a sunlit orbit view hides the faint ones */ sunDir: [0.78, 0.30, 0.55], sunColor: 0xfffaf2, sunI: 4.6, hemiSky: 0x0c1220, hemiGround: 0x3f6fa8, hemiI: 0.42, seaSky: [0x05070c, 0x26466e],
     fog: null, bg: 0x000000, tone: THREE.ACESFilmicToneMapping, exposure: 1.0, env: 0.6,
     envPal: { top: 0x020308, mid: 0x03050c, hor: 0x18355e, low: 0x2f6aa8, nadir: 0x4f8cc4, sun: 0xffffff, fog: 0x2a558a, fogSunAmt: 0, haze: 0.5, sunSize: 0.05 },
   },

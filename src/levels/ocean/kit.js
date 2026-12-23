@@ -239,7 +239,7 @@ let _people = null;
 const loadPeople = () => (_people ||= import('../../art/people.js').catch(() => null));
 /** spec: {seed, sex, age, outfit, anim, shirt, trousers, vest, pos, ry}. Returns a handle at once; the real person swaps in when it has loaded. */
 export function addPerson(parent, spec) {
-  const g = new THREE.Group(); g.position.copy(spec.pos || V()); g.rotation.y = spec.ry || 0; parent.add(g);
+  const g = new THREE.Group(); g.position.copy(spec.pos || V()); g.rotation.y = spec.ry || 0; g.userData.person = true; parent.add(g);
   const h = { group: g, person: null, anim: spec.anim || 'idle', acc: 0, play(a) { this.anim = a; const p = this.person && (this.person.play ? this.person : this.person.person); if (p && p.play) try { p.play(a, { loop: true }); if (p.setExpression) p.setExpression(a === 'cheer' ? 'smile' : 'neutral'); } catch (e) { /* clip missing */ } },
     update(dt, t, d2) { g.visible = d2 < 190 * 190; if (!g.visible) return; if (this.person) { this.acc += dt; if (d2 < 2500 || this.acc > 0.066) { this.person.update(this.acc, t); this.acc = 0; } } else if (fall) { const w = this.anim === 'wave' || this.anim === 'cheer' ? 1 : 0; fall.rotation.z = Math.sin(t * 1.3 + (spec.seed || 0)) * 0.03 * (1 + w); fall.position.y = w * Math.abs(Math.sin(t * 3)) * 0.04; } },
     dispose() { if (this.person && this.person.dispose) this.person.dispose(); } };

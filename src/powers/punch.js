@@ -9,7 +9,7 @@ export default function make(K) {
   return {
     id: 'punch', name: 'Power Punch',
     start(h) {
-      if (K.time < cool) return false; if (!K.safe(h.origin, h.dir, K.strength >= 5 ? 30 : 4, 0.9)) return false; cool = K.time + (h.slot === 'primary' ? 0.38 : 0.22); _d.copy(h.dir); K.recoil(h.i, _d); K.glow(h.i, h.origin, K.hex, 0.8);
+      if (K.time < cool) return false; if (!K.safe(h.origin, h.dir, 4, 0.9)) return false; cool = K.time + (h.slot === 'primary' ? 0.38 : 0.22); _d.copy(h.dir); K.recoil(h.i, _d); K.glow(h.i, h.origin, K.hex, 0.8);
       let done = false; const o = K.highlight(h.i); // foe or wall right in front
       if (o && K.aimable(o) && K.mid(o, _a).distanceTo(h.origin) < 3 + o.radius) { _b.subVectors(_a, h.origin).normalize(); K.trace(h.origin, _b, 3 + o.radius, 0.02, hit); if (hit.target) { smack(hit.target, hit.point, _b); done = true; } }
       if (!done) { K.trace(h.origin, _d, 3, 0.25, hit); if (hit.target) { smack(hit.target, hit.point, _d); done = true; } }
@@ -26,5 +26,5 @@ export default function make(K) {
     },
     reset() { for (const w of waves) w.on = false; }
   };
-  function wave(h, first) { const w = waves.find(x => !x.on); if (!w) return; w.on = true; w.pos.copy(h.origin); w.dir.copy(h.dir); w.d = 0; w.ring = 0; w.first = first; w.tg = K.pick(h.origin, h.dir, 0.966, 62, first); }
+  function wave(h, first) { if (K.personAhead(h.origin, h.dir, 62, 1.2)) { K.refuse(); return; } const w = waves.find(x => !x.on); if (!w) return; w.on = true; w.pos.copy(h.origin); w.dir.copy(h.dir); w.d = 0; w.ring = 0; w.first = first; w.tg = K.pick(h.origin, h.dir, 0.966, 62, first); }
 }

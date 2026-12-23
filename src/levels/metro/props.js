@@ -77,7 +77,7 @@ export function treeGeos(seed = 4) { // ~8.5 m street tree: bark + leaf sprays
 }
 export function leafMaterial(U) {
   const m = new THREE.MeshStandardMaterial({ map: sprigTex(), vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.62, metalness: 0, envMapIntensity: 0.6 });
-  return citify(m, U, { key: 'leaf', vpars: '', body: 'normal = normalize((viewMatrix * vec4(cN, 0.)).xyz); vec3 vv = normalize(vViewPosition); cEmis += diffuseColor.rgb * vec3(1.0,.95,.45) * cShadow * .32 * pow(max(0.0, dot(-(viewMatrix * vec4(uSunL, 0.)).xyz, vv)), 2.0); diffuseColor.rgb *= vec3(.62,.66,.5); roughnessFactor = .85;', pars: 'uniform vec3 uSunL;\n', uniforms: { uSunL: U.uSun } });
+  return citify(m, U, { key: 'leaf', vpars: '', body: 'normal = normalize((viewMatrix * vec4(cN, 0.)).xyz); vec3 vv = normalize(vViewPosition); cEmis += diffuseColor.rgb * vec3(.62,.8,.34) * cShadow * .16 * pow(max(0.0, dot(-(viewMatrix * vec4(uSunL, 0.)).xyz, vv)), 2.0); { float gl = dot(diffuseColor.rgb, vec3(.3,.6,.1)); diffuseColor.rgb = mix(diffuseColor.rgb, gl * vec3(.5,1.05,.4), .7) * vec3(.42,.6,.44); } cShadow *= .42; roughnessFactor = .85;', pars: 'uniform vec3 uSunL;\n', uniforms: { uSunL: U.uSun } });
 }
 
 /* ------------------------------------------------------------------ signs: one atlas, one draw */

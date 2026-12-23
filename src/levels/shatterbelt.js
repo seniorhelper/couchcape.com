@@ -2,6 +2,7 @@
 // All geometry and textures are procedural. Craggy cratered rocks are original code in the spirit of
 // an original rock look (displaced icosphere + craters + vertex colors).
 import * as THREE from 'three';
+import { splitInstanced } from './chunk.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /* ---------- tiny deterministic helpers ---------- */
@@ -219,14 +220,13 @@ export const LEVEL = {
       let ok = true; for (const o of rocks) if (tmp.distanceTo(o.p) < (r + o.r) * 1.35 + 15) { ok = false; break; }
       if (ok) addRock(tmp.x, tmp.y, tmp.z, r);
     }
-    const bigMeshes = variants.map((v, i) => {
+    variants.forEach((v, i) => {
       const list = rocks.filter(r => r.v === i);
       const m = new THREE.InstancedMesh(v.geo, tag(rockMat, 'rock'), Math.max(1, list.length));
       m.userData.mat = 'rock'; m.count = list.length;
       const M = new THREE.Matrix4();
       list.forEach((r, k) => { M.compose(r.p, r.q, r.s); m.setMatrixAt(k, M); });
-      m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); m.computeBoundingBox(); m.frustumCulled = true;
-      root.add(m); return m;
+      m.instanceMatrix.needsUpdate = true; root.add(...splitInstanced(m, (x, y, z) => x + ',' + y + ',' + z, 0)); // one draw per giant rock, so the ones behind you cost nothing
     });
 
     /* ----- arch rock with a hole (secret 1) ----- */

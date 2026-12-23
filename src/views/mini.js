@@ -41,7 +41,7 @@ export class MiniHero {
     this.legL = 0; this.legR = 0; this.armL = 0; this.armR = 0; this.fist = 0; this.fly = 0; this.want = { legL: 0, legR: 0, armL: 0, armR: 0, fist: 0, fly: 0, lean: 0, bank: 0 };
   }
   setHero(id) {
-    if (this.id === id && this.hero) return; this.dispose(); this.id = id; this.hero = this.ctx.buildHero(id); const g = this.hero.group; g.position.set(0, -0.95, 0); this.tilt.add(g);
+    if (this.id === id && this.hero) return; this.dispose(); this.id = id; this.hero = this.ctx.buildHero(id, { mini: true }); const g = this.hero.group; g.position.set(0, -0.95, 0); this.tilt.add(g);
     this.mats = [];
     g.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = false; o.frustumCulled = false; const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) if (m && m.isMeshStandardMaterial && !this.mats.includes(m)) this.mats.push(m); });
     const kit = this.hero.kit, skip = kit && kit.meshes ? [kit.meshes.head, kit.meshes.hair].filter(Boolean).map(m => m.material) : [];

@@ -1,7 +1,7 @@
 // CouchCape service worker: offline-friendly app shell.
 // Network-first for pages and JS modules (so a new release is never mixed with old modules),
 // cache-first for static assets. Only complete, same-origin 200 responses are cached.
-const VERSION = 'couchcape-v0.6';
+const VERSION = 'couchcape-v1.0';
 const PRECACHE = ['/', '/index.html', '/site/site.css', '/site/nav.js', '/src/ui.css', '/src/main.js', '/src/pass-lock.js', '/manifest.webmanifest', '/assets/favicon.svg', '/assets/logo.svg', '/privacy/', '/hand-signs/', '/404.html'];
 
 self.addEventListener('install', e => {
@@ -21,7 +21,7 @@ function store(cache, req, res) {
 self.addEventListener('fetch', e => {
   const req = e.request; const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin || req.headers.has('range')) return;
-  const networkFirst = req.mode === 'navigate' || /\.(js|html|css|webmanifest)$/.test(url.pathname) || url.pathname.endsWith('/');
+  const networkFirst = req.mode === 'navigate' || /\.(js|html|css|json|webmanifest)$/.test(url.pathname) || url.pathname.endsWith('/');
   const key = new Request(url.origin + url.pathname); // ignore ?qa / ?fps variants
   e.respondWith(caches.open(VERSION).then(async cache => {
     if (networkFirst) {

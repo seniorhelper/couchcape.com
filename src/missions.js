@@ -5,10 +5,13 @@
 // douse, heist, clues, halt, fix, collect, race (newer worlds; they take positions from built.spots).
 // Newer-world rows: needs:[spot names] (skipped if the level lacks one), after: mission that must be done first,
 // goal: id in built.goals to tick, emit: [bus event, data]. Spots are world-space Vector3s.
+// lv: the level runs the job itself with its own props; lvs: one line per phase (see FIND), back / lift: where GO puts you.
 import * as THREE from 'three';
 import { bus, settings } from './core.js';
 import { SFX } from './audio.js';
-import { Citizen, makeSign, ROSTER } from './art/citizens.js';
+import { makeCharacter, isRealistic, warmPeople, makeSign, ROSTER } from './art/citizens.js';
+import { paintGlass, fitText, wrapText } from './menu.js';
+import { setReplay } from './worlds.js';
 import { makeCreature, buildAmbient, Kit, vnoise, propMaterial } from './art/creatures.js';
 import { getFx, react, kindOf } from './enemies.js';
 
@@ -102,67 +105,73 @@ export const MISSIONS = [
     takeaway: 'When someone is tangled up, patience untangles more than force ever could.' },
 
   // ------------------------------------------------------------ Big City
-  { id: 'metro-fire', world: 'metro', place: 'arrival', type: 'douse', title: 'Put Out the Blaze', giver: 'dana', hook: 'The roof is burning!', goal: 'fire', needs: ['rooftopFire'], lv: 'Put out every fire on the rooftop', emit: ['fireOut', { world: 'metro' }],
-    story: 'A rooftop downtown is burning with people up there. Smother the fire before it spreads.',
+  { id: 'metro-fire', world: 'metro', place: 'arrival', type: 'douse', title: 'Put Out the Blaze', giver: 'dana', hook: 'The roof is burning!', goal: 'fire', needs: ['rooftopFire'], lv: 'Cool every flame on the roof, or knock the water tank open', back: 17, lift: 5, emit: ['fireOut', { world: 'metro' }],
+    story: 'A rooftop downtown is burning with people up there. Cool the flames, or break open the water tank beside them.',
     steps: ['Look at a flame and use your power until it goes out'], at: 'rooftopFire', count: [3, 4, 5, 6],
     thanks: 'Fire is out. The whole block can breathe again.', medal: 'Flame Tamer', takeaway: 'Real fact: a fire needs heat, fuel and oxygen. Take away any one and it goes out.' },
-  { id: 'metro-robbery', world: 'metro', place: 'arrival', type: 'heist', title: 'The Robot Bank Job', giver: 'dana', hook: 'Robots at the bank!', goal: 'robbery', needs: ['vault'], lv: 'Seal the robot crew outside the bank',
-    story: 'A crew of runaway robots is wheeling the gold out of the bank vault. Switch them off, then send every gold crate back where it belongs.',
+  { id: 'metro-robbery', world: 'metro', place: 'arrival', type: 'heist', title: 'The Robot Bank Job', giver: 'dana', hook: 'Robots at the bank!', goal: 'robbery', needs: ['vault'], lv: 'Switch off every robot in the vault crew', raid: true, mark: 'Robot crew', back: 16, lift: 3,
+    story: 'A crew of runaway robots is wheeling the gold out of the bank vault. Switch off every one of them and the gold stays home.',
     steps: ['Look at a robot and pinch to switch it off', 'Look at each dropped gold crate and pinch to return it to the vault'], from: 'vault', to: 'getaway', count: [3, 4, 5, 6],
     thanks: 'Every bar is back. Those robots are going to the repair shop.', medal: 'Vault Keeper', takeaway: 'Those were people\'s savings. Guarding what others worked for is real hero work.' },
-  { id: 'metro-crime', world: 'metro', place: 'arrival', type: 'clues', title: 'Who Reprogrammed Them?', giver: 'dana', hook: 'A mystery!', goal: 'case', needs: ['clue1', 'clue2', 'clue3'], lv: 'Fly close to each of the three clues and look at it',
-    story: 'Somebody changed those robots\' orders. Find three clues, then pick the answer that fits ALL of them. A fair detective never guesses.',
+  { id: 'metro-crime', world: 'metro', place: 'arrival', type: 'clues', title: 'Who Opened the Vault?', giver: 'dana', hook: 'A mystery!', goal: 'crime', needs: ['clue1', 'clue2', 'clue3'], lv: 'Fly close to each of the three clues and look at it', mark: 'Clue', back: 4, lift: 1.4, wait: 15,
+    story: 'People are already blaming the night guard for the vault. Find three clues first, then ask what fits ALL of them. A fair detective never guesses.',
     steps: ['Look at each glowing magnifier and pinch to study the clue', 'Which explanation fits all three clues? Look at it and pinch'],
-    clues: ['Clue 1: the new orders were typed at midnight, when the bank was locked to people.', 'Clue 2: oily wheel tracks lead from the computer straight to a charging dock.', 'Clue 3: the note says "count the gold" but the word count is spelled like a machine code, 0C.'],
-    suspects: [{ label: 'The night guard', why: 'The guard has boots, not wheels, and was off that night. That does not fit the tracks.' }, { label: 'A buggy helper bot', why: 'Yes! Wheels, midnight and machine spelling all fit. It misread "count the gold" as "cart the gold".' }, { label: 'A customer', why: 'Customers were locked out at midnight. Check the first clue again.' }], answer: 1,
-    thanks: 'No villain at all, just a bug. Good thing you checked before blaming anyone.', medal: 'Fair Detective', takeaway: 'Fair conclusions come from evidence. It is okay to say "I do not know yet".' },
-  { id: 'metro-tram', world: 'metro', place: 'arrival', type: 'halt', title: 'Runaway Tram', giver: 'dana', hook: 'No brakes!', goal: 'tram', needs: ['tram'], lv: 'Get in front of the tram and push',
+    clues: ['Clue one: round, oily wheel marks by the bank steps. Shoes do not roll.', 'Clue two: the night guard\'s tram ticket, stamped at six ten. The vault opened at six twelve.', 'Clue three: a magnet clamp behind the site fence. Its number matches the robots.'],
+    suspects: [{ label: 'The night guard', why: 'His ticket puts him on a tram two minutes before the vault opened. He could not be in two places.' }, { label: 'The robot crew', why: 'Yes! The wheel marks and the numbered clamp both point to the robots, and the ticket clears the guard.' }, { label: 'A bank customer', why: 'Shoes do not roll. Check the marks by the steps again.' }], answer: 1,
+    thanks: 'I will go and tell the guard myself. He is owed an apology.', medal: 'Fair Detective', takeaway: 'Fair conclusions come from evidence. It is okay to say "I do not know yet".' },
+  { id: 'metro-tram', world: 'metro', place: 'arrival', type: 'halt', title: 'Runaway Tram', giver: 'dana', hook: 'No brakes!', goal: 'tram', needs: ['tram'], lv: 'Get low in front of the tram, face it, and push it to a stop', mark: 'Tram', back: 13, lift: 1.5,
     story: 'An empty tram lost its brakes and is rolling toward the crossing. Push against it again and again until it stops.',
     steps: ['Look at the tram and pinch to push back (several times)'], from: 'tram', to: 'tramStop', model: 'tram', count: [3, 4, 5, 6],
     thanks: 'Stopped, with room to spare. Nicely done.', medal: 'Gentle Giant', takeaway: 'Real fact: heavy things take a long distance to stop. That is why we wait at crossings.' },
-  { id: 'metro-tower', world: 'metro', place: 'arrival', type: 'halt', title: 'Demolition Day', giver: 'hollis', hook: 'That tower is unsafe!', goal: 'tower', needs: ['tower'], lv: 'The tower is empty and condemned. Bring it down with power or thrown cars',
+  { id: 'metro-tower', world: 'metro', place: 'arrival', type: 'halt', title: 'Demolition Day', giver: 'hollis', hook: 'That tower is unsafe!', goal: 'tower', needs: ['tower'], lv: 'The tower is empty and condemned. Fly up and punch it, blast it or throw cars at it', mark: 'Empty tower', back: 36, lift: 2,
     story: 'The old tower is empty, fenced off and marked for demolition. The city needs it down today.', steps: ['Bring down the empty tower'], from: 'tower', model: 'boulder', count: [3, 4, 5, 6],
     thanks: 'Safely down. Now they can build something new there.', medal: 'Demolition Pro', takeaway: 'Real demolition crews empty and fence a building long before it comes down.' },
-  { id: 'metro-power', world: 'metro', place: 'arrival', type: 'fix', title: 'Lights Back On', giver: 'hollis', hook: 'The bank is dark!', goal: 'power', needs: ['bank'],
+  { id: 'metro-power', world: 'metro', place: 'arrival', type: 'fix', title: 'Lights Back On', giver: 'hollis', hook: 'The bank is dark!', needs: ['bank'],
     story: 'The robots yanked the bank\'s power boxes. Reconnect them in order so the lamps come back on.', steps: ['Look at the glowing power box and pinch to reconnect it'], at: 'bank', count: [3, 4, 5, 6], order: true,
     thanks: 'Lights on! The lobby looks grand again.', medal: 'Bright Spark', takeaway: 'Real fact: a circuit only works when the loop is complete.' },
 
   // ------------------------------------------------------------ Open Ocean
-  { id: 'ocean-boat', world: 'ocean', place: 'arrival', type: 'rescue', title: 'Boat in Trouble', giver: 'marlo', hook: 'We are taking water!', goal: 'boat', needs: ['boat'], lv: 'Seal the three leaks on the trawler',
-    story: 'A small fishing boat is pitching in the swell and its crew needs a lift. Scoop them up and carry them to safety.', steps: ['Look at each sailor and pinch to scoop them up', 'Look at the Safe Haven and pinch (or fly there)'],
+  { id: 'ocean-boat', world: 'ocean', place: 'arrival', type: 'rescue', title: 'Boat in Trouble', giver: 'marlo', hook: 'We are taking water!', goal: 'boat', needs: ['boat'], lv: 'Hit the three leaks with your power to seal them', mark: 'Leak', back: 11, lift: 3,
+    story: 'A trawler is taking on water with her crew aboard. There are three leaks in the hull. Seal them all and she will ride high again.', steps: ['Look at each sailor and pinch to scoop them up', 'Look at the Safe Haven and pinch (or fly there)'],
     prop: 'boat', siteSpot: 'boat', havenSpot: 'harbor', haven: [-14, -1, 20], people: [['kai', 'ines'], ['kai', 'ines', 'bram'], ['kai', 'ines', 'bram'], ['kai', 'ines', 'bram', 'ana']],
     thanks: 'Dry socks at last! Thank you, hero.', medal: 'Sea Rescuer', takeaway: 'Real fact: waves carry energy across the sea, but the water itself mostly moves in circles.' },
-  { id: 'ocean-rig', world: 'ocean', place: 'arrival', type: 'douse', title: 'Rig Fire', giver: 'marlo', hook: 'Fire on the rig!', goal: 'rig', needs: ['rig'], lv: 'Put out every fire on the rig',
-    story: 'The old empty rig caught fire and the wind is rising. Smother every flame.', steps: ['Look at a flame and use your power until it goes out'], at: 'rig', count: [3, 4, 5, 6],
+  { id: 'ocean-rig', world: 'ocean', place: 'arrival', type: 'douse', title: 'Rig Fire', giver: 'marlo', hook: 'Fire on the rig!', goal: 'rig', needs: ['rig'], lv: 'Put out every fire on the rig', mark: 'Fire', back: 18, lift: 4,
+    story: 'The rig is burning and the wind is rising. Two of the crew are waiting on the top deck. Smother every flame.', steps: ['Look at a flame and use your power until it goes out'], at: 'rig', count: [3, 4, 5, 6],
     thanks: 'Out cold. The seabirds thank you.', medal: 'Rig Firefighter', takeaway: 'Keeping the sea clean protects everything that lives in it.' },
-  { id: 'ocean-whirlpool', world: 'ocean', place: 'arrival', type: 'fix', title: 'Calm the Whirlpool', giver: 'marlo', hook: 'The sea is spinning!', goal: 'whirlpool', needs: ['whirlpool'], lv: 'Shut down the glowing cores of the whirlpool engine',
-    story: 'A runaway pump machine is churning a whirlpool. Switch off its floating pylons and the water will settle.', steps: ['Look at a glowing pylon and pinch to switch it off'], at: 'whirlpool', count: [3, 4, 5, 6], spread: 9,
+  { id: 'ocean-whirlpool', world: 'ocean', place: 'arrival', type: 'fix', title: 'Calm the Whirlpool', giver: 'marlo', hook: 'The sea is spinning!', goal: 'whirlpool', needs: ['whirlpool'], lv: 'Hit the three glowing cores until each one goes dark', mark: 'Core', back: 20, lift: 6,
+    story: 'A runaway pump machine is churning a whirlpool. Shut down its three glowing cores and the water will settle.', steps: ['Look at a glowing pylon and pinch to switch it off'], at: 'whirlpool', count: [3, 4, 5, 6], spread: 9,
     thanks: 'Smooth as glass. You can hear the whales again.', medal: 'Sea Calmer', takeaway: 'Real fact: most real whirlpools come from tides pushing water past rocks and islands.' },
   { id: 'ocean-race', world: 'ocean', place: 'arrival', type: 'race', title: 'Storm Race', giver: 'marlo', hook: 'Beat the storm!', needs: [], emit: ['raceWon', { world: 'ocean' }],
     story: 'Fly the weather beacon through every buoy ring before the storm closes in.', steps: ['Fly through the glowing ring, or look at it and pinch to glide there'],
     ringSpots: ['buoy1', 'buoy2', 'buoy3', 'buoy4', 'buoy5'], rings: [[0, 0, 18], [12, 1, 34], [4, 2, 52], [-12, 1, 68], [-4, 3, 84], [10, 2, 100], [0, 3, 116]], count: [4, 5, 6, 7], time: [45, 35, 28, 22], cargo: 'lantern', receiver: 'kai', destName: 'Lighthouse',
     thanks: 'The beacon is in place. Every boat can find home now.', medal: 'Storm Runner', takeaway: 'Real fact: sailors read swell and clouds to guess the weather before it arrives.' },
-  { id: 'ocean-cleanup', world: 'ocean', place: 'arrival', type: 'collect', title: 'Clear the Lane', giver: 'ana', hook: 'Cargo overboard!', goal: 'freight', needs: ['freight'], lv: 'Grab the lost loads and throw them clear of the shipping lane',
-    story: 'Old crates and barrels are drifting toward the reef. Scoop up every one and send it to the recycling barge.', steps: ['Look at a floating barrel and pinch to scoop it up'], at: 'freight', to: 'harbor', item: 'barrel', count: [4, 5, 6, 7],
-    thanks: 'Not one left. The reef is safe.', medal: 'Reef Keeper', takeaway: 'Real fact: most plastic lasts in the sea for many years, so catching it matters.' },
-  { id: 'ocean-dolphins', world: 'ocean', place: 'arrival', type: 'race', title: 'Dolphin Flight', giver: 'marlo', hook: 'Look, dolphins!', goal: 'dolphins', needs: ['dolphins'], lv: 'Fly low and keep pace with the dolphins',
+  { id: 'ocean-cleanup', world: 'ocean', place: 'arrival', type: 'collect', title: 'Clear the Lane', giver: 'cora', hook: 'Cargo overboard!', goal: 'freight', needs: ['freight'], lv: 'Grab four lost containers and throw them clear of the shipping lane', mark: 'Lost cargo', back: 12, lift: 4,
+    story: 'Containers broke loose in the storm and are floating right where the ships pass. Grab four of them and throw them clear of the lane.', steps: ['Look at a floating barrel and pinch to scoop it up'], at: 'freight', to: 'harbor', item: 'barrel', count: [4, 5, 6, 7],
+    thanks: 'The lane is clear. Every ship can pass safely tonight.', medal: 'Reef Keeper', takeaway: 'Real fact: a lost container can float for weeks, low in the water, where a ship may not see it.' },
+  { id: 'ocean-dolphins', world: 'ocean', place: 'arrival', type: 'race', title: 'Dolphin Flight', giver: 'marlo', hook: 'Look, dolphins!', goal: 'dolphins', needs: ['dolphins'], lv: 'Fly low and keep pace with the dolphins', mark: 'Dolphins', back: 9, lift: 4,
     story: 'A pod of dolphins wants company. Stay with them for a while.', steps: ['Fly with the dolphins'], rings: [[0, 0, 18], [8, 0, 32], [0, 0, 48], [-8, 0, 64], [0, 0, 80], [8, 0, 96], [0, 0, 112]], count: [4, 5, 6, 7], time: [45, 35, 28, 22], cargo: 'lantern', receiver: 'kai',
     thanks: 'They liked you!', medal: 'Dolphin Friend', takeaway: 'Real fact: dolphins call each other with their own signature whistles.' },
-  { id: 'ocean-raft', world: 'ocean', place: 'arrival', type: 'fix', title: 'Ice Bridge', giver: 'ana', hook: 'The raft is adrift!', goal: 'raft', needs: ['raft'], lv: 'Freeze the slush patches to make a bridge to the life raft',
+  { id: 'ocean-raft', world: 'ocean', place: 'arrival', type: 'fix', title: 'Ice Bridge', giver: 'cora', hook: 'The raft is adrift!', goal: 'raft', needs: ['raft'], lv: 'Freeze the five slush patches to make a bridge to the life raft', mark: 'Slush', back: 12, lift: 4,
     story: 'Two people are stuck on a life raft. Freeze a path of ice across the water to them.', steps: ['Look at a glowing patch and pinch to freeze it'], at: 'raft', count: [3, 4, 5, 6], fixKind: 'freeze',
     thanks: 'Look, they are climbing on already.', medal: 'Raft Maker', takeaway: 'Real fact: ice floats because water expands as it freezes, so ice is lighter than the water under it.' },
 
   // ------------------------------------------------------------ High Peaks
-  { id: 'summit-climbers', world: 'summit', place: 'arrival', type: 'rescue', title: 'Stranded Climbers', giver: 'tenzin', hook: 'Climbers up high!', goal: 'climbers', needs: ['climbers'], emit: ['climbersSaved', {}],
-    story: 'A team of climbers is stuck on a ledge as the cold sets in. Bring every one of them down to camp.', steps: ['Look at each climber and pinch to scoop them up', 'Look at base camp and pinch (or fly there)'],
+  { id: 'summit-climbers', world: 'summit', place: 'arrival', type: 'rescue', title: 'Stranded Climbers', giver: 'tenzin', hook: 'Climbers up high!', goal: 'climbers', needs: ['climbers'], lv: 'Fly close to the ledge and hold still while they clip on', lvs: ['Fly close to the ledge and hold still while they clip on', 'They are on your line. Fly down to the orange tents'], mark: 'Climbers', marks: ['Climbers', 'Base camp'], back: 6, lift: 1, emit: ['climbersSaved', {}],
+    story: 'A team of climbers is stuck on a ledge as the cold sets in. Get close so they can clip onto your rescue line, then bring all three down to camp.', steps: ['Look at each climber and pinch to scoop them up', 'Look at base camp and pinch (or fly there)'],
     siteSpot: 'climbers', havenSpot: 'camp', haven: [-12, -2, 22], people: [['kai', 'ines'], ['kai', 'ines', 'bram'], ['kai', 'ines', 'bram'], ['kai', 'ines', 'bram', 'ezra']],
     thanks: 'Warm tents and hot soup. You are a marvel.', medal: 'Mountain Angel', takeaway: 'Real rule: good climbers turn back when the weather turns. The summit will wait.' },
-  { id: 'summit-avalanche', world: 'summit', place: 'arrival', type: 'halt', title: 'Stop the Avalanche', giver: 'tenzin', hook: 'Snow is moving!', goal: 'avalanche', needs: ['climbers'],
-    story: 'A giant snowball of an avalanche is rolling toward camp. Blast it until it stops.', steps: ['Look at the rolling snow and pinch (several times)'], from: 'avalanche', fromLocal: [6, 16, 52], to: 'camp', toLocal: [-12, -2, 22], model: 'boulder', count: [4, 5, 6, 7],
+  { id: 'summit-avalanche', world: 'summit', place: 'arrival', type: 'halt', title: 'Stop the Avalanche', giver: 'tenzin', hook: 'Snow is moving!', goal: 'avalanche', needs: ['avalanche'], lv: 'Freeze or blast the sliding snow until it stops', mark: 'Avalanche', back: 48, lift: 20,
+    story: 'The snow above camp is about to break loose. Get in front of it and freeze it, blast it or drop a boulder on it until it stops.', steps: ['Look at the rolling snow and pinch (several times)'], from: 'avalanche', fromLocal: [6, 16, 52], to: 'camp', toLocal: [-12, -2, 22], model: 'boulder', count: [4, 5, 6, 7],
     thanks: 'Stopped cold. The camp never even woke up.', medal: 'Snow Wall', takeaway: 'Real fact: forests on a slope help hold snow in place.' },
-  { id: 'summit-stream', world: 'summit', place: 'arrival', type: 'collect', title: 'Clear the Forest Stream', giver: 'tenzin', hook: 'The stream is blocked!', goal: 'stream', needs: ['forestStream'],
-    story: 'Fallen logs have dammed the stream in the Old Forest. Lift them out one by one.', steps: ['Look at a log and pinch to lift it out'], at: 'forestStream', item: 'log', count: [3, 4, 5, 6],
+  { id: 'summit-stream', world: 'summit', place: 'arrival', type: 'collect', title: 'Clear the Forest Stream', giver: 'tenzin', hook: 'The stream is blocked!', goal: 'stream', needs: ['forestStream'], lv: 'Grab each fallen log and set it down out of the water', mark: 'Fallen log', back: 5, lift: 2,
+    story: 'Fallen logs have dammed the stream in the Old Forest. Lift all three out and set them on the bank.', steps: ['Look at a log and pinch to lift it out'], at: 'forestStream', item: 'log', count: [3, 4, 5, 6],
     thanks: 'Listen to that water run!', medal: 'Forest Friend', takeaway: 'Real fact: the rings in a tree stump record one year each.' },
+  { id: 'summit-cablecar', world: 'summit', place: 'arrival', type: 'collect', title: 'Cable Car Carry', giver: 'tenzin', hook: 'The cable car is stuck!', goal: 'cablecar', needs: ['cableCar', 'dock'], lv: 'Grab the stuck cable car with a fist', lvs: ['Grab the stuck cable car with a fist', 'Carry it to the yellow ring by the hut and set it down softly'], mark: 'Cable car', marks: ['Cable car', 'Yellow ring'], back: 7, lift: 2,
+    story: 'The wind jammed the cable car high on its line with people inside. Take hold of it, keep it level, and carry it to the yellow ring by the hut.', steps: ['Carry the cable car down'], at: 'cableCar', to: 'dock', item: 'junk', count: [1, 1, 1, 1],
+    thanks: 'They did not spill a drop of cocoa. That is real strength.', medal: 'Gentle Hands', takeaway: 'Real fact: cable cars have a second brake that grips the cable if anything goes wrong.' },
+  { id: 'summit-forest', world: 'summit', place: 'arrival', type: 'fix', title: 'Give the Trees Back', giver: 'tenzin', hook: 'They are cutting it all down!', goal: 'forest', needs: ['loggers'], lv: 'Switch off the robot logging machine', lvs: ['Switch off the robot logging machine', 'Fly low over each glowing ring to plant a new tree'], mark: 'Machine', marks: ['Machine', 'Plant here'], back: 12, lift: 4, backs: [12, 1],
+    story: 'A robot logging machine is stuck on cut, cut, cut. Switch it off, then plant six young trees where the old ones stood.', steps: ['Look at a glowing switch and pinch'], at: 'loggers', count: [3, 4, 5, 6],
+    thanks: 'Come back in fifty years and stand in their shade.', medal: 'Tree Planter', takeaway: 'Real fact: a big tree can lift hundreds of litres of water a day from its roots to its leaves.' },
   { id: 'summit-lake', world: 'summit', place: 'arrival', type: 'fix', title: 'Mend the Frozen Lake', giver: 'tenzin', hook: 'The ice is cracking!', needs: ['lake'],
     story: 'Cracks are spreading across the lake where the deer cross. Freeze them shut, in order.', steps: ['Look at the glowing crack and pinch to freeze it shut'], at: 'lake', count: [3, 4, 5, 6], order: true, fixKind: 'freeze',
     thanks: 'Solid again. The deer can cross.', medal: 'Ice Mender', takeaway: 'Real safety: never walk on lake ice without a grown-up who knows it is thick enough.' },
@@ -173,20 +182,20 @@ export const MISSIONS = [
     thanks: 'Found, safe and very thirsty. Great thinking.', medal: 'Trail Reader', takeaway: 'Real safety: if you are lost, stay put, stay warm and make noise.' },
 
   // ------------------------------------------------------------ Low Orbit
-  { id: 'orbit-satellite', world: 'orbit', place: 'arrival', type: 'fix', title: 'Repair the Satellite', giver: 'nova', hook: 'We lost the signal!', goal: 'satellite', needs: ['satellite'], lv: 'Rebuild the broken weather satellite', emit: ['satelliteFixed', {}],
-    story: 'A weather satellite went quiet. Seal its broken panels in order so storms can be seen early again.', steps: ['Look at the glowing fault and pinch to repair it'], at: 'satellite', count: [3, 4, 5, 6], order: true,
+  { id: 'orbit-satellite', world: 'orbit', place: 'arrival', type: 'fix', title: 'Repair the Satellite', giver: 'nova', hook: 'We lost the signal!', goal: 'satellite', needs: ['satellite'], lv: 'Three panels drifted off. Push or carry each one back', mark: 'Loose panel', back: 12, lift: 2, emit: ['satelliteFixed', {}],
+    story: 'A weather satellite went quiet. Three of its solar panels tore loose and are drifting nearby. Push each one home so storms can be seen early again.', steps: ['Look at the glowing fault and pinch to repair it'], at: 'satellite', count: [3, 4, 5, 6], order: true,
     thanks: 'Signal is back. You just helped millions of people plan their day.', medal: 'Star Mechanic', takeaway: 'Real fact: weather satellites watch storms form long before they reach land.' },
-  { id: 'orbit-junk', world: 'orbit', place: 'arrival', type: 'collect', title: 'Space Sweeper', giver: 'nova', hook: 'Junk incoming!', goal: 'junk', needs: ['junkField'], lv: 'Send 5 pieces of junk down the burn path',
-    story: 'Old scraps are circling fast. Catch each one and send it down a safe path where it burns up high above the ground.', steps: ['Look at a piece of junk and pinch to catch it'], at: 'junkField', to: 'burnPath', toLocal: [0, -16, 40], item: 'junk', count: [4, 5, 6, 7],
+  { id: 'orbit-junk', world: 'orbit', place: 'arrival', type: 'collect', title: 'Space Sweeper', giver: 'nova', hook: 'Junk incoming!', goal: 'junk', needs: ['junkField'], lv: 'Push 5 pieces of junk into the green rings', mark: 'Junk', back: 13, lift: 2,
+    story: 'Old scraps are circling fast. Push five of them into the green rings, where they burn up safely high above the ground.', steps: ['Look at a piece of junk and pinch to catch it'], at: 'junkField', to: 'burnPath', toLocal: [0, -16, 40], item: 'junk', count: [4, 5, 6, 7],
     thanks: 'Clear skies, the highest ones there are.', medal: 'Orbit Sweeper', takeaway: 'Real fact: orbiting junk moves several kilometres every second, so even tiny bits matter.' },
-  { id: 'orbit-asteroid', world: 'orbit', place: 'arrival', type: 'halt', title: 'Nudge the Asteroid', giver: 'nova', hook: 'Rock on approach!', goal: 'asteroid', needs: ['satellite'], lv: 'Nudge the asteroid off course',
+  { id: 'orbit-asteroid', world: 'orbit', place: 'arrival', type: 'halt', title: 'Nudge the Asteroid', giver: 'nova', hook: 'Rock on approach!', goal: 'asteroid', needs: ['asteroid'], lv: 'Keep hitting the asteroid to nudge it off course', mark: 'Asteroid', back: 75, lift: 6,
     story: 'A tumbling rock is drifting toward the station. A few gentle nudges will stop it.', steps: ['Look at the asteroid and pinch to nudge it (several times)'], from: 'asteroid', fromLocal: [14, 10, 60], to: 'station', toLocal: [-10, 0, 24], model: 'asteroid', count: [3, 4, 5, 6],
     thanks: 'Drifting away nicely. Textbook.', medal: 'Asteroid Nudger', takeaway: 'Real fact: in 2022 NASA\'s DART craft changed an asteroid\'s orbit by bumping into it.' },
-  { id: 'orbit-astronaut', world: 'orbit', place: 'arrival', type: 'rescue', title: 'Spacewalk Rescue', giver: 'nova', hook: 'Tether snapped!', goal: 'crew', needs: ['satellite'], lv: 'Guide both astronauts to the airlock',
-    story: 'Two astronauts drifted loose on a spacewalk. Bubble them back to the station.', steps: ['Look at each astronaut and pinch to scoop them up', 'Look at the station airlock and pinch (or fly there)'],
-    siteSpot: 'astronaut', site: [-18, 8, 46], havenSpot: 'station', haven: [-10, -2, 24], people: [['ines', 'kai'], ['ines', 'kai'], ['ines', 'kai', 'ana'], ['ines', 'kai', 'ana']],
+  { id: 'orbit-astronaut', world: 'orbit', place: 'arrival', type: 'rescue', title: 'Spacewalk Rescue', giver: 'nova', hook: 'Tether snapped!', goal: 'crew', needs: ['airlock', 'astronauts'], lv: 'Fly right up to an astronaut, then stay beside them all the way in', mark: 'Astronaut', back: 7, lift: 1,
+    story: 'Two astronauts drifted loose on a spacewalk. Fly to each one and stay close while they jet back to the airlock.', steps: ['Look at each astronaut and pinch to scoop them up', 'Look at the station airlock and pinch (or fly there)'],
+    siteSpot: 'astronauts', site: [-18, 8, 46], havenSpot: 'airlock', haven: [-10, -2, 24], people: [['ines', 'kai'], ['ines', 'kai'], ['ines', 'kai', 'ana'], ['ines', 'kai', 'ana']],
     thanks: 'Back inside. That view was nice but I am done for today.', medal: 'Lifeline', takeaway: 'There is no sound in space. Astronauts talk by radio.' },
-  { id: 'orbit-hauler', world: 'orbit', place: 'arrival', type: 'fix', title: 'Runaway Salvager', giver: 'nova', hook: 'It is grabbing everything!', goal: 'hauler', needs: ['satellite'], lv: 'Switch off the runaway salvager',
+  { id: 'orbit-hauler', world: 'orbit', place: 'arrival', type: 'fix', title: 'Runaway Salvager', giver: 'nova', hook: 'It is grabbing everything!', goal: 'hauler', needs: ['satellite'], lv: 'Hit the salvager\'s glowing cores until it powers down', boss: true, mark: 'Salvager', back: 30, lift: 6,
     story: 'A salvage machine lost its orders and is grabbing whatever it can reach. Switch it off.', steps: ['Look at a glowing switch and pinch'], at: 'satellite', atLocal: [0, 0, 40], count: [3, 4, 5, 6],
     thanks: 'Powered down and ready for repairs.', medal: 'Machine Tamer', takeaway: 'Good engineers give every machine a safe off switch.' },
   { id: 'orbit-rings', world: 'orbit', place: 'arrival', type: 'race', title: 'Orbit Run', giver: 'nova', hook: 'Beat the sunrise!', needs: [], emit: ['raceWon', { world: 'orbit' }],
@@ -250,6 +259,9 @@ function prop(kind) {
     for (let i = 0; i < 4; i++) { const a = i / 4 * TAU + 0.78; K.add(cyl(0.015, 0.015, 1.1, 4), CL(0x5a4030), 0, Math.cos(a) * 0.55, 0.95, Math.sin(a) * 0.55, 1, 1, 1, Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4); }
   } else if (kind === 'bubble') {
     K.add(sph(1, 20, 14), CL(0xd8fbff), 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0.25);
+  } else if (kind === 'perch') { // a broken-off slab of the sky city: paving on top, rough rock below
+    const g = new THREE.IcosahedronGeometry(1.5, 4), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), n = 1 + 0.42 * (vnoise(x * 1.3 + 4, y * 1.3, z * 1.3) - 0.5); p.setXYZ(i, x * n, y > 0 ? Math.min(0, y - 0.35 * n) : y * n * (0.75 + 0.5 * vnoise(x * 2, 3, z * 2)), z * n); }
+    g.computeVertexNormals(); K.add(g, (x, y, z, nx, ny) => ny > 0.6 ? mixc(CL(0xb9aea0), CL(0x8f867c), vnoise(x * 3, 0, z * 3)) : mixc(CL(0x8a7d74), CL(0x51483f), vnoise(x * 1.6, y * 2.4, z * 1.6)), 0);
   } else if (kind === 'haven') {
     K.add(cyl(3.2, 2.9, 0.4, 32), CL(0xf4fff9), 0, 0, -0.2, 0); K.add(new THREE.ConeGeometry(2.9, 1.8, 20), CL(0xb6a8d8), 0, 0, -1.3, 0, 1, 1, 1, PI);
     K.add(new THREE.TorusGeometry(3.05, 0.1, 6, 48), CL(0x7cf4ff), 0, 0, 0.02, 0, 1, 1, 1, PI / 2, 0, 0, 1.0);
@@ -258,6 +270,8 @@ function prop(kind) {
   } else if (kind === 'ring') {
     K.add(tor(3.2, 0.2, 8, 40), CL(0xffffff), 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0.9);
     for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; K.add(sph(0.28, 6, 4), CL(0xfff6d0), 0, Math.cos(a) * 3.2, Math.sin(a) * 3.2, 0, 1, 1, 1, 0, 0, 0, 1.3); }
+  } else if (kind === 'gate') { // slim light gate for the realistic worlds
+    K.add(tor(3.2, 0.07, 10, 72), CL(0xffffff), 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0.9); K.add(tor(3.36, 0.05, 8, 72), CL(0x39424e), 0); for (let i = 0; i < 4; i++) { const a = i / 4 * TAU + PI / 4; K.add(box(0.34, 0.2, 0.26), CL(0x39424e), 0, Math.cos(a) * 3.36, Math.sin(a) * 3.36, 0, 1, 1, 1, 0, 0, a); }
   } else if (kind === 'tower') {
     K.add(cyl(1.7, 2.1, 7, 16), (x, y) => Math.floor((y + 4) / 1.4) % 2 ? CL(0xfff3e4) : CL(0xc6a3ff), 0, 0, -3.7, 0); K.add(cyl(2.6, 2.4, 0.4, 20), CL(0xf2c14e), 0, 0, -0.2, 0);
     K.add(new THREE.ConeGeometry(2.4, 3, 6), CL(0x9b7bff), 0, 0, -8.7, 0, 1, 1, 1, PI);
@@ -280,6 +294,11 @@ function prop(kind) {
     K.add(new THREE.CircleGeometry(0.26, 12), CL(0x3a2214), 0, 0, 0.25, 0.05, 1, 1, 1, -PI / 2 + 0.2);
     for (let i = 0; i < 9; i++) { const a = i / 9 * TAU; K.add(new THREE.IcosahedronGeometry(0.12, 0), CL([0xffd56b, 0xfff3e4, 0x8fe3c8][i % 3]), 0, Math.cos(a) * 0.82, 0.05, Math.sin(a) * 0.82, 1, 0.7, 1, 0, 0, 0, 1.0); }
     K.add(new THREE.CylinderGeometry(0.025, 0.025, 1.3, 5), CL(0xf1d2a8), 0, 0.5, 0.65, -0.2); K.add(new THREE.BoxGeometry(0.42, 0.26, 0.03), CL(0xff5fa2), 0, 0.72, 1.14, -0.2, 1, 1, 1, 0, 0, 0, 0.9); // a bright dig flag, readable from far away
+  } else if (kind === 'fissure') { // a split in the ice, lying flat: jagged branches with a lit core and a frosty lip
+    const seg = (x, z, a, w, d, n) => { for (let i = 0; i < n; i++) { const L = 0.42 + 0.3 * vnoise(x * 3 + i, d, z * 3), b = a + (vnoise(x * 5, i * 1.7, z * 5 + d) - 0.5) * 1.5, nx = x + Math.cos(b) * L, nz = z + Math.sin(b) * L, k = w * (1 - i / n * 0.75);
+      K.add(box(L * 1.12, 0.03, k * 2.4), CL(0xe4f2f8), 0, (x + nx) / 2, 0, (z + nz) / 2, 1, 1, 1, 0, -b, 0); K.add(box(L * 1.1, 0.03, k), CL(0xffffff), 0, (x + nx) / 2, 0.02, (z + nz) / 2, 1, 1, 1, 0, -b, 0, 1.5);
+      if (d < 2 && i % 2 === 1) seg(nx, nz, b + (i % 4 === 1 ? 0.9 : -0.9), k * 0.6, d + 1, 3); x = nx; z = nz; } };
+    for (let i = 0; i < 4; i++) seg(0, 0, i / 4 * TAU + 0.4, 0.09, 0, 5);
   } else if (kind === 'crack') {
     const g = new THREE.IcosahedronGeometry(0.7, 0); K.add(g, CL(0xffffff), 0, 0, 0, 0, 1.5, 0.35, 0.8, 0, 0, 0, 1.2);
   } else if (kind === 'boat') {
@@ -324,8 +343,8 @@ function prop(kind) {
   } else if (kind === 'magnifier') {
     K.add(tor(0.5, 0.08, 10, 32), CL(0xf2c14e), 0, 0, 0.2, 0, 1, 1, 1, 0, 0, 0, 0.6); K.add(new THREE.CircleGeometry(0.46, 28), CL(0xbfefff), 0, 0, 0.2, 0, 1, 1, 1, 0, 0, 0, 0.8); K.add(cyl(0.08, 0.1, 0.7, 10), CL(0x6b4a2a), 0, 0.52, -0.32, 0, 1, 1, 1, 0, 0, PI / 4);
   } else if (kind === 'node') {
-    K.add(box(0.7, 0.9, 0.3), CL(0x4a5262), 0); K.add(box(0.56, 0.6, 0.04), CL(0x2a3040), 0, 0, 0.05, 0.16); K.add(sph(0.18, 14, 10), CL(0xffffff), 0, 0, 0.05, 0.2, 1, 1, 0.7, 0, 0, 0, 1.4);
-    for (const s of [-1, 1]) { K.add(cyl(0.05, 0.05, 0.3, 8), CL(0xc9a24a), 0, s * 0.2, 0.55, 0); K.add(sph(0.05, 8, 6), CL(0xc9a24a), 0, s * 0.27, -0.32, 0.17); }
+    K.add(box(0.7, 0.95, 0.26), CL(0x565d63), 0); K.add(box(0.74, 0.04, 0.32), CL(0x3c4247), 0, 0, 0.49, 0.01); K.add(box(0.6, 0.82, 0.02), CL(0x666e75), 0, 0, 0, 0.14); K.add(box(0.5, 0.045, 0.02), CL(0xffffff), 0, 0, 0.3, 0.155, 1, 1, 1, 0, 0, 0, 1.5); K.add(box(0.05, 0.16, 0.05), CL(0x23272b), 0, 0.22, -0.02, 0.165);
+    for (const y of [-0.12, -0.2, -0.28]) K.add(box(0.3, 0.025, 0.01), CL(0x33383d), 0, -0.05, y, 0.153); for (const s of [-1, 1]) { K.add(cyl(0.035, 0.035, 1.5, 10), CL(0x7b8288), 0, s * 0.2, -1.2, -0.02); for (const y of [-0.38, 0.38]) K.add(cyl(0.022, 0.022, 0.05, 8), CL(0x2b3034), 0, -0.29, y * 0.9, 0.15); }
   } else if (kind === 'flame') {
     K.add(new THREE.LatheGeometry([[0, -0.2], [0.42, 0.05], [0.5, 0.35], [0.34, 0.8], [0.16, 1.25], [0, 1.8]].map(p => new THREE.Vector2(p[0], p[1])), 12), (x, y) => y < 0.35 ? CL(0xfff0a0) : y < 1.0 ? CL(0xff8a20) : CL(0xc8301a), 0);
   } else if (kind === 'gearbridge' || kind === 'loopbridge') {
@@ -353,6 +372,20 @@ function wrap(g, text, x, y, maxW, lh, maxLines = 3) {
   for (const w of words) { const test = line + w + ' '; if (g.measureText(test).width > maxW && line) { g.fillText(line, x, y); line = w + ' '; y += lh; if (++n >= maxLines - 1) { /* keep going on last line */ } } else line = test; }
   g.fillText(line, x, y);
 }
+// a ranger's fire lookout: four timber legs with cross braces, a railed deck and a small shingled roof (real wood, from the shared part kit)
+function lookout(K, P, y0, top) {
+  const Q = new K.Parts(97), h = top - y0, bays = Math.max(5, Math.round(h / 5.5)), leg = 0x7a6248, w = y => 1.45 + (top - y) / h * 2.6, C = [[1, 1], [1, -1], [-1, -1], [-1, 1]];
+  for (let i = 0; i < bays; i++) {
+    const ya = y0 + h * i / bays, yb = y0 + h * (i + 1) / bays, a = w(ya), b = w(yb);
+    C.forEach(([x, z], k) => { const [x2, z2] = C[(k + 1) % 4]; Q.bar('wood', [x * a, ya, z * a], [x * b, yb, z * b], 0.17, leg, 8); Q.bar('wood', [x * a, ya, z * a], [x2 * b, yb, z2 * b], 0.075, 0x8d7355, 5); Q.bar('wood', [x2 * a, ya, z2 * a], [x * b, yb, z * b], 0.075, 0x8d7355, 5); Q.bar('wood', [x * b, yb - 0.1, z * b], [x2 * b, yb - 0.1, z2 * b], 0.1, leg, 6); });
+  }
+  for (let i = 0; i < 13; i++) Q.box('wood', 4.6, 0.09, 0.34, i % 2 ? 0x9a7f5e : 0x8a7052, { p: [0, top, -2.16 + i * 0.36], dirt: 0.45 });
+  for (const s of [-1, 1]) Q.box('wood', 0.16, 0.24, 4.6, leg, { p: [s * 1.5, top - 0.16, 0] });
+  Q.rail('wood', [[-2.2, top, 2.2], [-2.2, top, -2.2], [2.2, top, -2.2], [2.2, top, 2.2]], 1.05, 0.045, 0x8d7355, 1.1); // open toward you
+  for (const [x, z] of C) Q.bar('wood', [x * 1.9, top, z * 1.9 - 0.25], [x * 1.9, top + 2.7, z * 1.9 - 0.25], 0.08, leg, 6);
+  Q.add('wood', new THREE.ConeGeometry(3.6, 1.25, 4, 1), 0x4d4136, { p: [0, top + 3.3, -0.25], r: [0, PI / 4, 0], dirt: 0.5 });
+  return Q.build(P.materials(), 'lookout');
+}
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _f = new THREE.Vector3(), _r = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _down = new THREE.Vector3(0, -1, 0), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 
 // ============================================================== Missions system
@@ -364,11 +397,13 @@ export class Missions {
     this.gazeTargets = []; this.powerTargets = [];
     this.run = null; this.offer = null; this.pending = null; this.hopS = null; this.suppressed = false; this.lastState = ''; this.dirty = true;
     this.ambient = {}; this.t = 0; this.ray = new THREE.Raycaster();
+    this.quiet = false; this.greeter = null; this.live = null; this.fresh = new Set();
     this.makeTracker(); this.makeMarker(); this.makeBubble(); this.makeConfetti(); this.makeBoard();
     const q = new URLSearchParams(['localhost', '127.0.0.1'].includes(location.hostname) ? location.search : ''); // test hooks: local only
     this.debug = q.get('mission') ? { id: q.get('mission'), step: +(q.get('step') || 0) } : null;
     if (this.debug || q.has('qa')) window.__missions = this;
     bus.on('arrived', d => this.onArrived(d));
+    bus.on('panelOpen', () => { this.panelT = 0; });
     this.ensureAmbient('aurelia');
   }
 
@@ -417,6 +452,8 @@ export class Missions {
   onArrived(d) {
     if (d.keepWorld) return;
     const w = d.world && d.world !== 'aurelia' ? d.world : 'aurelia';
+    this.ctx.flight.groundY = null; // the ground of the world you left must not push you for a frame
+    this.dropGreeter(); if (this.offer && this.offer.def.world !== w) this.clearOffer(); warmPeople(w);
     if (w !== 'aurelia') this.ensureAmbient(w);
     if (this.run && this.run.def.world !== w) this.end(false, true);
     if (this.pending) {
@@ -434,26 +471,55 @@ export class Missions {
 
   // ---------------------------------------------------------------- offers (mission-giver citizen in front of you)
   makeOffer(def) {
-    this.clearOffer();
-    const { rig, camera } = this.ctx;
-    camera.getWorldDirection(_f); _f.y = 0; _f.normalize(); _r.set(-_f.z, 0, _f.x);
-    const pos = rig.position.clone().addScaledVector(_f, 6.5).addScaledVector(_r, 2.2); pos.y -= 1.25;
-    const g = new THREE.Group(); this.scene.add(g);
-    let groundY = pos.y;
-    const bw = this.ctx.levels[def.world]; let own = false;
-    if (OLD_GROUND(def.world)) groundY = this.groundAt(def.world, pos.x, pos.z, pos.y);
-    else if (def.needs && bw && bw.groundAt) { const g0 = bw.groundAt(pos.x, pos.z); if (Number.isFinite(g0)) { groundY = g0; own = true; } }
-    const onGround = Math.abs(groundY - pos.y) < 2.5 && (own || OLD_GROUND(def.world) || def.place === 'plaza');
-    pos.y = onGround ? groundY : pos.y;
-    if (!onGround) { const pad = new THREE.Mesh(prop('haven'), propMaterial()); pad.scale.setScalar(0.42); pad.position.copy(pos); g.add(pad); }
-    const c = new Citizen(def.giver, WORLD_PAL[def.world]); c.root.position.copy(pos); c.setState('wave'); c.lookAt(rig.position); g.add(c.root);
+    this.clearOffer(); this.dropGreeter();
+    const { rig, camera } = this.ctx, real = isRealistic(def.world);
+    const g = new THREE.Group(); this.scene.add(g); let pos, stage = null;
+    if (real) { const at = this.stand(def.world, g); pos = at.pos; stage = at.stage; }
+    else {
+      camera.getWorldDirection(_f); _f.y = 0; _f.normalize(); _r.set(-_f.z, 0, _f.x);
+      pos = rig.position.clone().addScaledVector(_f, 6.5).addScaledVector(_r, 2.2); pos.y -= 1.25;
+      const groundY = OLD_GROUND(def.world) ? this.groundAt(def.world, pos.x, pos.z, pos.y) : pos.y;
+      if (Math.abs(groundY - pos.y) < 2.5 && (OLD_GROUND(def.world) || def.place === 'plaza')) pos.y = groundY;
+      else { const pad = new THREE.Mesh(prop('perch'), propMaterial()); pad.position.copy(pos); pad.rotation.y = 0.6; g.add(pad); this.perchMat = pad.material; }
+    }
+    const c = makeCharacter(def.giver, WORLD_PAL[def.world], def.world); c.root.position.copy(pos); c.root.rotation.y = Math.atan2(rig.position.x - pos.x, rig.position.z - pos.z); c.setState('wave'); c.lookAt(rig.position); g.add(c.root);
     c.proxy.userData = { gazeable: true, dwell: true, dwellTime: 1.2, mission: 'giver' };
-    const sign = makeSign(def.hook, '#ff4f8b'); sign.position.copy(pos); sign.position.y += c.height + 0.55; g.add(sign);
-    this.offer = { def, g, c, sign };
+    const sign = makeSign(def.hook, this.accent()); g.add(sign);
+    this.offer = { def, g, c, sign, pos, stage }; this.placeOffer();
     this.setTracker('NEW MISSION', def.title, `Look at ${c.name} and pinch to help`, '', true);
     this.goal = null; this.dirty = true;
   }
-  clearOffer() { if (!this.offer) return; const o = this.offer; o.c.dispose(); o.sign.userData.dispose(); this.scene.remove(o.g); this.offer = null; this.dirty = true; if (!this.run) this.tracker.visible = false; }
+  // the label and the spot you look at keep the same size in your view, near or far
+  placeOffer(dt = 0) {
+    const o = this.offer, k = Math.max(1, Math.min(6, _a.copy(this.ctx.rig.position).sub(o.pos).length() / 7.5)); if (o.stage && o.stage.ride) o.stage.ride(o, dt, this.t);
+    o.sign.scale.set(1.68 * k, 0.42 * k, 1); o.sign.position.copy(o.c.root.position); o.sign.position.y += o.c.height + 0.2 + 0.32 * k; o.c.proxy.scale.set(k, o.c.height / 1.8 * Math.max(1, k * 0.8), k);
+  }
+  // where a mission giver stands in a photographic world: real ground, a moored work platform, a ranger's lookout, or free in space
+  stand(world, g) {
+    const b = this.ctx.levels[world], L = this.frame(b.arrival), stage = { ride: null }, ground = (p, fb) => { let y = null; try { y = b.groundAt(p.x, p.z, p.y); } catch (e) { /* open space */ } return Number.isFinite(y) ? y : fb; };
+    let pos;
+    if (world === 'orbit') { pos = L(2.6, -1.0, 7); const y0 = pos.y; stage.ride = (o, dt, t) => { o.c.root.position.y = y0 + Math.sin(t * 0.4) * 0.12; }; }
+    else if (world === 'metro') { pos = L(-11.4, -12, 13.5); try { if (b.collide) b.collide(pos, 0.6); } catch (e) { /* open pavement */ } pos.y = Math.max(ground(pos, pos.y), b.root.position.y + 0.15); }
+    else if (world === 'ocean') {
+      pos = L(4.5, 0, 17); const deck = new THREE.Group(); deck.position.copy(pos); deck.rotation.y = Math.atan2(b.arrival.pos.x - pos.x, b.arrival.pos.z - pos.z) + PI - 0.35; g.add(deck);
+      import('./levels/ocean/props.js').then(m => { if (g.parent) deck.add(m.pontoon()); }).catch(e => console.info('work platform not available', e && e.message));
+      const off = new THREE.Vector3(-0.6, 0, -2.2).applyAxisAngle(_up, deck.rotation.y); let y = ground(pos, 0);
+      stage.ride = (o, dt, t) => { y += (ground(deck.position, y) - y) * Math.min(1, dt * 1.6); deck.position.y = y; deck.rotation.z = Math.sin(t * 0.6) * 0.022; deck.rotation.x = Math.sin(t * 0.47) * 0.018; o.c.root.position.set(deck.position.x + off.x, y + 0.77 - off.x * deck.rotation.z * 0.4, deck.position.z + off.z); };
+    } else { // summit: a timber fire lookout, the way real rangers watch a forest
+      pos = L(4.6, 0, 19); const y0 = ground(pos, pos.y - 50), top = b.arrival.pos.y - 5.2, tw = new THREE.Group(); tw.position.set(pos.x, 0, pos.z); tw.rotation.y = Math.atan2(b.arrival.pos.x - pos.x, b.arrival.pos.z - pos.z); g.add(tw);
+      Promise.all([import('./levels/ocean/kit.js'), import('./levels/ocean/props.js')]).then(([K, P]) => { if (g.parent) tw.add(lookout(K, P, y0 - 1, top)); }).catch(e => console.info('lookout not available', e && e.message));
+      pos.y = top + 0.06; pos.addScaledVector(_a.subVectors(b.arrival.pos, pos).setY(0).normalize(), 1.3);
+    }
+    stage.world = world; return { pos, stage };
+  }
+  clearOffer(keep = false) {
+    if (!this.offer) return; const o = this.offer; this.offer = null; o.g.remove(o.sign); o.sign.userData.dispose(); this.dirty = true; if (!this.run) this.tracker.visible = false;
+    if (keep && o.stage) { this.greeter = o; o.c.setState('idle'); return; } // they stay where they are and watch you work
+    this.freeOffer(o);
+  }
+  freeOffer(o) { o.c.dispose(); this.scene.remove(o.g); o.g.traverse(m => { if (m.isMesh && m.userData.matLocked) m.geometry.dispose(); }); if (this.perchMat) { this.perchMat.dispose(); this.perchMat = null; } }
+  dropGreeter() { if (!this.greeter) return; const o = this.greeter; this.greeter = null; this.freeOffer(o); }
+  accent() { return this.ctx.way.accent || '#7cf4ff'; }
 
   // ---------------------------------------------------------------- start / begin / end
   start(id) {
@@ -461,7 +527,16 @@ export class Missions {
     if (!this.reachable(def)) { bus.emit('toast', 'That world is not ready yet'); return; }
     if (def.after && !this.done(def.after)) { bus.emit('toast', `First: ${MAP[def.after].title}`); def = MAP[def.after]; }
     if (this.run) this.end(false, false);
-    this.clearOffer(); this.board.visible = false;
+    this.clearOffer(true); this.board.visible = false;
+    const w = def.world, LV = this.ctx.levels, goal = def.lv && def.goal;
+    if (goal && ((this.ctx.progress.goals || {})[w] || []).includes(goal)) { // played before: the level is set up fresh so the job is really there again
+      const old = this.ctx.getWorld() === w ? LV[w] : null, dest = this.ctx.DEST['world:' + w];
+      if (dest && !this.ctx.way.busy && (!old || old.dispose)) {
+        this.pending = def; setReplay(w, goal); if (old) delete LV[w]; this.ctx.hop(dest);
+        if (!this.ctx.way.busy) { this.pending = null; setReplay(null); if (old) LV[w] = old; }
+        return;
+      }
+    }
     if (this.ctx.getWorld() !== def.world || !this.anchorFor(def)) {
       this.pending = def;
       if (def.world === 'aurelia') { const a = this.anchorFor(def); this.ctx.way.go({ id: 'mission', name: def.title, pos: a.pos, look: a.look, world: 'aurelia' }); }
@@ -475,7 +550,7 @@ export class Missions {
   begin(def) {
     const anchor = this.anchorFor(def); if (!anchor) return;
     if (this.run) this.end(false, false);
-    this.clearOffer();
+    this.clearOffer(true);
     if (!this.available(def)) { bus.emit('toast', `${def.title} is not ready in this world yet`); return; }
     let run;
     try { run = new Run(this, def, anchor); } catch (e) { console.warn('mission failed to start', def.id, e); bus.emit('toast', 'That mission could not start'); this.tracker.visible = false; return; }
@@ -489,7 +564,7 @@ export class Missions {
   }
   end(success, quiet) {
     const r = this.run; if (!r) return;
-    this.run = null; r.dispose(); this.marker.visible = false; this.goal = null;
+    this.run = null; r.dispose(); this.marker.visible = false; this.goal = null; this.live = null;
     this.bubble.visible = false;
     if (!success) { this.tracker.visible = false; if (!quiet) bus.emit('toast', 'Mission stopped. Replay it anytime from Missions.'); else bus.emit('toast', 'Mission paused. Find it again in Missions.'); }
     if (this.suppressed) { this.suppressed = false; const wr = this.ctx.getRun(); if (wr && !wr.done && this.ctx.getWorld() === r.def.world) setTimeout(() => { const w2 = this.ctx.getRun(); if (w2 && !w2.done && !this.run) { w2.startZone(); } }, 2500); }
@@ -497,26 +572,27 @@ export class Missions {
   }
   complete() {
     const r = this.run; if (!r || r.won) return; r.won = true;
-    const def = r.def, P = this.ctx.progress, first = !this.done(def.id);
+    const def = r.src, P = this.ctx.progress, first = !this.done(def.id);
     for (const c of r.citizens) c.setState('cheer');
     r.celebrate();
     this.confetti.burst(r.celebrateAt, settings.reduceEffects ? 22 : 90, 1);
     SFX.container();
     this.ctx.heart.addSparks(first ? 40 : 15);
     if (first) { P.medals.push(def.id); this.ctx.heart.addShard(); }
-    const lv = this.ctx.levels[def.world], goal = lv && lv.goals && lv.goals.find(g => g.id === (def.goal || def.id) || g.id === def.id);
+    const lv = this.ctx.levels[def.world], goal = lv && lv.goals && lv.goals.find(g => g.id === (def.goal || def.id));
     if (goal) goal.done = true;
     bus.emit('saveProgress'); bus.emit('missionComplete', def.id);
     if (def.emit) bus.emit(def.emit[0], def.emit[1]);
     this.ctx.say(def.thanks, def.thanksBy || (ROSTER[def.giver] && ROSTER[def.giver].name) || 'Citizen', 5);
     setTimeout(() => this.ctx.say(`${first ? 'Medal earned: ' + def.medal + '. ' : ''}${def.takeaway}`, 'Odessa', 9), 5200);
+    if (this.greeter && this.greeter.def.giver === def.giver) this.greeter.c.setState('cheer');
     this.setTracker(first ? 'MEDAL EARNED' : 'MISSION COMPLETE', def.medal, first ? '+40 sparks and a Heart Shard' : '+15 sparks (replay)', '', true, true);
-    this.marker.visible = false; this.goal = null;
+    this.marker.visible = false; this.goal = null; this.live = null;
     setTimeout(() => {
       if (this.run !== r) return;
       this.end(true, true); this.tracker.visible = false;
       const next = MISSIONS.find(m => m.world === def.world && !this.done(m.id) && this.ready(m)) || MISSIONS.find(m => !this.done(m.id) && this.ready(m));
-      if (next) setTimeout(() => { if (!this.run && !this.pending && this.ctx.getState() === 'play') this.ctx.say(`Next mission: ${next.title} in ${WORLD_NAME[next.world]}. Open your palm map and pick Missions when you're ready.`, 'Odessa', 7); }, 6000);
+      if (next) setTimeout(() => { if (!this.run && !this.pending && this.ctx.getState() === 'play') this.ctx.say(`Next mission: ${next.title} in ${WORLD_NAME[next.world]}. Tap your wrist and pick Missions when you're ready.`, 'Odessa', 7); }, 6000);
     }, 12000);
   }
 
@@ -537,10 +613,13 @@ export class Missions {
   }
   goToGoal() {
     if (!this.goal || this.hopS) return;
-    const { rig } = this.ctx; const g = this.goal;
-    _a.subVectors(rig.position, g).setY(0); const d = _a.length();
-    if (d < 1) _a.set(0, 0, 1); else _a.multiplyScalar(1 / d);
-    const back = this.goalBack || 12, p = g.clone().addScaledVector(_a, Math.min(back, Math.max(4, d))); p.y = g.y + (this.goalLift ?? 2.5);
+    const { rig } = this.ctx; const g = this.goal, h = this.run && this.run.h; let p = h && h.hopSpot ? h.hopSpot(g) : null;
+    if (!p) {
+      _a.subVectors(rig.position, g).setY(0); const d = _a.length();
+      if (d < 1) _a.set(0, 0, 1); else _a.multiplyScalar(1 / d);
+      p = g.clone().addScaledVector(_a, Math.min(this.goalBack ?? 12, Math.max(4, d))); p.y = g.y + (this.goalLift ?? 2.5);
+      const b = this.ctx.levels[this.ctx.getWorld()]; if (b && b.groundAt) { try { const y = b.groundAt(p.x, p.z, p.y); if (Number.isFinite(y) && p.y < y + 1.6) p.y = y + 1.6; } catch (e) { /* open air */ } }
+    }
     this.hopTo(p, g.clone(), () => { if (this.run && this.run.h.onGoalHop) this.run.h.onGoalHop(); });
   }
   hopTo(pos, look, cb) { this.hopS = { t: 0, pos, look, moved: false, cb }; SFX.select(); }
@@ -556,27 +635,26 @@ export class Missions {
     this.hover = null;
   }
   drawBoard() {
-    const { g, t } = this.boardTex, W = 1536, H = 1024, P = this.ctx.progress;
-    g.clearRect(0, 0, W, H); g.fillStyle = 'rgba(255,255,255,0.97)'; g.fillRect(0, 0, W, H); g.strokeStyle = '#ff4f8b'; g.lineWidth = 12; g.strokeRect(6, 6, W - 12, H - 12);
+    const { g, t } = this.boardTex, W = 1536, H = 1024, P = this.ctx.progress, acc = this.accent(), F = 'Inter, system-ui, sans-serif';
+    g.clearRect(0, 0, W, H); g.textBaseline = 'alphabetic'; paintGlass(g, W, H, acc, { r: 60, pad: 10, glow: 12, alpha: 0.9, top: '#1b2c52', mid: '#101c38', bottom: '#0a1226', tint: 0.12, line: 4 });
     const bw = this.boardWorld, mine = MISSIONS.filter(m => m.world === bw && this.available(m)).slice(0, 8);
-    g.fillStyle = '#10213a'; g.font = '800 50px Inter, system-ui, sans-serif'; g.textAlign = 'left'; g.fillText(WORLD_NAME[bw], 40, 70);
-    g.font = '600 30px Inter, system-ui, sans-serif'; g.fillStyle = '#3b4b66'; g.fillText(`${P.medals.length} of ${MISSIONS.length} medals · look and pinch`, 520, 70);
+    g.fillStyle = '#ffffff'; g.font = '800 50px ' + F; g.textAlign = 'left'; g.fillText(WORLD_NAME[bw], 56, 82);
+    g.font = '600 30px ' + F; g.fillStyle = '#b9cdf0'; g.textAlign = 'right'; g.fillText(`${P.medals.length} of ${MISSIONS.length} medals · look and pinch`, W - 56, 80);
     const ids = mine.map(x => x.id); while (ids.length < 8) ids.push(null); ids.push('prev', 'next', 'stop', 'close');
     const tw = 1280 * 0.28, th = 1280 * 0.16, LABEL = { prev: '\u25c0 World', next: 'World \u25b6', stop: this.run ? 'Stop mission' : '-', close: 'Close' };
     ids.forEach((id, i) => {
       this.tiles[i].userData.tile = id; if (!id) return;
       const col = i % 4, row = Math.floor(i / 4), cx = (0.6 - 0.45 + col * 0.3) * 1280, cy = (0.4 - 0.25 + row * 0.185) * 1280, x = cx - tw / 2, y = cy - th / 2;
-      const m = MAP[id], hov = this.hover === id, active = this.run && this.run.def.id === id;
-      g.fillStyle = hov ? '#fff3c4' : '#ffffff'; g.fillRect(x, y, tw, th);
+      const m = MAP[id], hov = this.hover === id, active = this.run && this.run.src.id === id;
       const colr = m ? WORLD_COL[m.world] : id === 'stop' ? '#ff7f8f' : '#9aa7b8';
-      g.fillStyle = colr; g.fillRect(x, y, tw, 16); g.strokeStyle = hov ? '#ff4f8b' : '#10213a'; g.lineWidth = hov ? 8 : 4; g.strokeRect(x, y, tw, th);
-      g.fillStyle = '#10213a'; g.textAlign = 'center';
+      g.save(); g.translate(x, y); paintGlass(g, tw, th, hov ? '#ffffff' : colr, { r: 30, pad: 6, glow: hov ? 18 : 5, line: hov ? 7 : 3, tint: m ? 0.42 : 0.2 }); g.restore();
+      g.fillStyle = '#ffffff'; g.textAlign = 'center';
       if (m) {
-        g.font = '800 30px Inter, system-ui, sans-serif'; g.fillText(m.title, cx, cy - 12, tw - 20);
-        g.font = '600 24px Inter, system-ui, sans-serif'; g.fillStyle = '#3b4b66'; g.fillText(m.type, cx, cy + 24);
-        const won = P.medals.includes(id); g.fillStyle = active ? '#ff4f8b' : won ? '#1f8a4c' : '#6a4ab0'; g.font = '700 24px Inter, system-ui, sans-serif';
-        g.fillText(active ? 'In progress' : won ? '\u2713 ' + m.medal : m.after && !this.done(m.after) ? 'Later' : 'New', cx, cy + 58, tw - 20);
-      } else { g.font = '800 34px Inter, system-ui, sans-serif'; g.fillText(LABEL[id], cx, cy + 10); }
+        fitText(g, m.title, cx, cy - 14, tw - 44, 32, 800);
+        g.fillStyle = '#c4d6f5'; fitText(g, m.hook, cx, cy + 24, tw - 44, 24, 600);
+        const won = P.medals.includes(id); g.fillStyle = active ? '#ffd97a' : won ? '#8cffb0' : '#7cf4ff';
+        fitText(g, active ? 'In progress' : won ? '\u2713 ' + m.medal : m.after && !this.done(m.after) ? 'Later' : 'New', cx, cy + 62, tw - 44, 25, 700);
+      } else { g.font = '800 34px ' + F; g.fillText(LABEL[id], cx, cy + 12); }
     });
     t.needsUpdate = true;
   }
@@ -588,36 +666,47 @@ export class Missions {
 
   // ---------------------------------------------------------------- tracker card (objective + distance), lazily follows your view
   makeTracker() {
-    const T = canvasTex(1024, 256); this.trTex = T;
-    this.tracker = new THREE.Group(); this.tracker.visible = false; this.ctx.seat.add(this.tracker);
-    const card = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.14), new THREE.MeshBasicMaterial({ map: T.t, transparent: true, depthTest: false, fog: false, toneMapped: false })); card.renderOrder = 997; this.tracker.add(card);
-    const G = canvasTex(256, 256), gg = G.g; gg.fillStyle = '#ff4f8b'; gg.fillRect(0, 0, 256, 256); gg.fillStyle = '#ffffff'; gg.fillRect(14, 14, 228, 228); gg.fillStyle = '#ff4f8b'; gg.beginPath(); gg.moveTo(90, 60); gg.lineTo(190, 118); gg.lineTo(90, 176); gg.closePath(); gg.fill(); gg.fillStyle = '#10213a'; gg.font = '800 44px Inter, system-ui, sans-serif'; gg.textAlign = 'center'; gg.fillText('GO', 128, 230); G.t.needsUpdate = true;
-    this.goBtn = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.11), new THREE.MeshBasicMaterial({ map: G.t, depthTest: false, fog: false, toneMapped: false })); this.goBtn.renderOrder = 997; this.goBtn.position.set(-0.355, 0, 0); // outer side, away from the center of view
-    this.goBtn.userData = { gazeable: true, dwell: true, dwellTime: 2.0, mission: 'go' }; this.tracker.add(this.goBtn);
-    this.trYaw = 0; this.trLast = ''; this.trT = 0; this.trArgs = null;
+    const T = canvasTex(1024, 256); this.trTex = T; T.t.anisotropy = 4;
+    this.tracker = new THREE.Group(); this.tracker.visible = false; this.ctx.seat.add(this.tracker); this.trIn = new THREE.Group(); this.tracker.add(this.trIn);
+    const mat = map => new THREE.MeshBasicMaterial({ map, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false });
+    const card = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.115), mat(T.t)); card.renderOrder = 985; this.trIn.add(card);
+    this.goTex = canvasTex(256, 256);
+    this.goBtn = new THREE.Mesh(new THREE.PlaneGeometry(0.115, 0.115), mat(this.goTex.t)); this.goBtn.renderOrder = 985; this.goBtn.position.set(-0.288, 0, 0); // outer side, away from the center of view
+    this.goBtn.userData = { gazeable: true, dwell: true, dwellTime: 2.0, mission: 'go' }; this.trIn.add(this.goBtn);
+    this.trYaw = 0; this.trLast = null; this.trT = 0; this.trArgs = null;
   }
   setTracker(kicker, title, line, extra, show = true, gold = false) {
-    this.trArgs = [kicker, title, line, extra, gold]; this.redrawTracker(); if (show) { if (!this.tracker.visible) this.trSnap = true; this.tracker.visible = true; }
+    const p = this.trArgs, same = p && p[0] === kicker && p[1] === title && p[2] === line && p[3] === extra && p[4] === gold;
+    if (!same) { this.trArgs = [kicker, title, line, extra, gold]; this.trLast = null; } this.redrawTracker(); if (show) { if (!this.tracker.visible) { this.trSnap = true; this.dirty = true; } this.tracker.visible = true; }
   }
-  redrawTracker() {
-    const [kicker, title, line, extra, gold] = this.trArgs; const key = kicker + title + line + extra; if (key === this.trLast) return; this.trLast = key;
-    const { g, t } = this.trTex; g.clearRect(0, 0, 1024, 256);
-    g.fillStyle = '#ffffff'; g.fillRect(0, 0, 1024, 256); g.fillStyle = gold ? '#f2c14e' : '#ff4f8b'; g.fillRect(0, 0, 16, 256);
-    g.textAlign = 'left'; g.fillStyle = gold ? '#9a6a00' : '#c2185b'; g.font = '800 30px Inter, system-ui, sans-serif'; g.fillText(kicker, 40, 46);
-    if (extra) { g.textAlign = 'right'; g.fillStyle = '#10213a'; g.font = '800 34px Inter, system-ui, sans-serif'; g.fillText(extra, 1000, 46); g.textAlign = 'left'; }
-    g.fillStyle = '#10213a'; g.font = '800 46px Inter, system-ui, sans-serif'; g.fillText(title, 40, 104);
-    g.font = '600 34px Inter, system-ui, sans-serif'; g.fillStyle = '#26344d'; wrap(g, line, 40, 158, 950, 42, 2);
+  redrawTracker() { // only when the words or the hero colour changed
+    const acc = this.accent(); if (!this.trArgs || this.trLast === acc) return; this.trLast = acc;
+    const [kicker, title, line, extra, gold] = this.trArgs, { g, t } = this.trTex, c = gold ? '#ffd45a' : acc; g.clearRect(0, 0, 1024, 256); g.textBaseline = 'alphabetic';
+    paintGlass(g, 1024, 256, c, { r: 44, pad: 8, glow: 8, line: 4, alpha: 0.86, top: '#1b2c52', mid: '#101c38', bottom: '#0a1226', tint: 0.18 });
+    g.fillStyle = c; g.beginPath(); g.roundRect(34, 40, 9, 176, 5); g.fill();
+    let room = 940; if (extra) { g.textAlign = 'right'; g.fillStyle = '#ffffff'; g.font = '800 38px Inter, system-ui, sans-serif'; g.fillText(extra, 984, 72); room -= g.measureText(extra).width + 20; }
+    g.textAlign = 'left'; g.fillStyle = c; fitText(g, kicker, 66, 68, room - 40, 30, 800);
+    g.fillStyle = '#ffffff'; fitText(g, title, 66, 124, 910, 52, 800);
+    g.font = '600 37px Inter, system-ui, sans-serif'; g.fillStyle = '#d3e0f7'; wrapText(g, line, 66, 172, 910, 42, 2);
     t.needsUpdate = true;
+    const G = this.goTex.g; G.clearRect(0, 0, 256, 256); paintGlass(G, 256, 256, acc, { r: 48, pad: 8, glow: 10, line: 5, tint: 0.5 }); G.fillStyle = '#ffffff'; G.beginPath(); G.moveTo(98, 54); G.lineTo(178, 102); G.lineTo(98, 150); G.closePath(); G.fill(); G.font = '800 50px Inter, system-ui, sans-serif'; G.textAlign = 'center'; G.textBaseline = 'alphabetic'; G.fillText('GO', 128, 214); this.goTex.t.needsUpdate = true;
+  }
+  // called every frame by progress.js, also while a menu has the game paused: the card never sits on top of a panel
+  always(X) {
+    const S = X.sys, m = X.menus, q = !!(X.way.open || (m && m.group.visible) || (X.choice && X.choice.group.visible) || (S.views && ((S.views.isOpen && S.views.isOpen()) || (S.views.arena && S.views.arena.open))) || (S.gestures && S.gestures.school && S.gestures.school.active) || (S.worldselect && S.worldselect.isOpen && S.worldselect.isOpen()) || this.board.visible);
+    if (q !== this.quiet) { this.quiet = q; this.trIn.visible = !q; this.dirty = true; if (!q) this.trSnap = true; }
+    if (q) this.mkLabel.visible = false;
   }
   updateTracker(dt) {
-    if (!this.tracker.visible) return;
+    if (!this.tracker.visible || this.quiet) return;
     const cam = this.ctx.camera; _e.setFromQuaternion(cam.quaternion);
-    let d = _e.y - this.trYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); if (this.trSnap) this.trYaw = _e.y; else if (Math.abs(d) > 0.45) this.trYaw += d * Math.min(1, dt * 3);
-    const yaw = this.trYaw + 0.38; _f.set(-Math.sin(yaw), 0, -Math.cos(yaw));
-    _a.copy(cam.position).addScaledVector(_f, 1.35); _a.y += 0.21;
+    let d = _e.y - this.trYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); const reading = d > 0 && d < 1.05 && _e.x < -0.08; // eyes on the card: it waits for you
+    if (this.trSnap) this.trYaw = _e.y; else if (Math.abs(d) > 0.45 && !reading) this.trYaw += d * Math.min(1, dt * 3);
+    const yaw = this.trYaw + 0.5; _f.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+    _a.copy(cam.position).addScaledVector(_f, 1.35); _a.y -= 0.28;
     if (this.trSnap) { this.tracker.position.copy(_a); this.trSnap = false; } else this.tracker.position.lerp(_a, Math.min(1, dt * 8));
-    this.tracker.rotation.set(-0.12, yaw, 0, 'YXZ');
-    this.goBtn.visible = !!this.goal;
+    this.tracker.rotation.set(-0.2, yaw, 0, 'YXZ');
+    const go = !!this.goal; if (this.goBtn.visible !== go) { this.goBtn.visible = go; this.dirty = true; }
   }
 
   // ---------------------------------------------------------------- objective marker: soft light pillar + distance label
@@ -630,15 +719,15 @@ export class Missions {
     this.marker = new THREE.Group(); this.marker.add(pil); this.marker.visible = false; this.scene.add(this.marker); this.scene.add(lab); lab.visible = false;
     this.pillar = pil; this.mkLabel = lab; this.mkText = ''; this.mkDist = -1;
   }
-  setGoal(pos, label, back = 12, lift = 2.5) { this.goal = pos; this.goalLabel = label; this.goalBack = back; this.goalLift = lift; this.marker.position.copy(pos); this.marker.visible = true; this.mkDist = -1; }
+  setGoal(pos, label, back = 12, lift = 2.5) { this.goal = pos; this.live = null; this.goalLabel = label; this.goalBack = back; this.goalLift = lift; this.marker.position.copy(pos); this.marker.visible = true; this.mkDist = -1; }
   updateMarker(head) {
-    const vis = !!this.goal && this.marker.visible; this.mkLabel.visible = vis; if (!vis) return;
+    const vis = !!this.goal && this.marker.visible; this.mkLabel.visible = vis && !this.quiet; if (!vis) return; if (this.live) this.marker.position.copy(this.goal);
     const d = Math.round(this.goal.distanceTo(head));
     const far = d > 38; if (far !== this.pillarOn) { this.pillarOn = far; this.dirty = true; } // close up, let the real objects take the gaze
     if (d !== this.mkDist && (this.t - (this.mkT || 0) > 0.4 || this.mkDist < 0)) {
       this.mkDist = d; this.mkT = this.t; const { g, t } = this.mkTex;
-      g.clearRect(0, 0, 512, 128); g.fillStyle = 'rgba(255,255,255,0.94)'; g.fillRect(0, 0, 512, 128); g.fillStyle = '#ffb000'; g.fillRect(0, 0, 512, 12);
-      g.fillStyle = '#10213a'; g.textAlign = 'center'; g.font = '800 44px Inter, system-ui, sans-serif'; g.fillText(this.goalLabel, 256, 66); g.font = '700 34px Inter, system-ui, sans-serif'; g.fillText(d + ' m', 256, 110); t.needsUpdate = true;
+      g.clearRect(0, 0, 512, 128); g.textBaseline = 'alphabetic'; paintGlass(g, 512, 128, '#ffc84a', { r: 40, pad: 8, glow: 8, line: 4, alpha: 0.88 });
+      g.fillStyle = '#ffffff'; g.textAlign = 'center'; fitText(g, this.goalLabel, 256, 62, 440, 42, 800); g.fillStyle = '#ffd97a'; g.font = '700 32px Inter, system-ui, sans-serif'; g.fillText(d + ' m', 256, 102); t.needsUpdate = true;
     }
     this.pillar.material.opacity = THREE.MathUtils.clamp(d / 120, 0.08, 0.32);
     const s = THREE.MathUtils.clamp(d * 0.085, 1.0, 16);
@@ -691,7 +780,7 @@ export class Missions {
     for (const g of lv.goals) {
       if (!g.done) continue;
       const def = MISSIONS.find(m => m.world === w && m.goal === g.id);
-      if (!def || this.done(def.id) || (this.run && this.run.def.id === def.id)) continue;
+      if (!def || this.done(def.id) || (this.run && this.run.src.id === def.id)) continue;
       this.ctx.progress.medals.push(def.id); bus.emit('saveProgress'); bus.emit('missionComplete', def.id); if (def.emit) bus.emit(def.emit[0], def.emit[1]);
       bus.emit('toast', `Medal earned: ${def.medal}`);
     }
@@ -714,11 +803,12 @@ export class Missions {
     if (h) {
       h.t += dt; const veil = this.ctx.way.veil, m = veil.material;
       if (h.t < 0.3) { veil.visible = true; m.opacity = h.t / 0.3; }
-      else if (!h.moved) { m.opacity = 1; h.moved = true; const rig = this.ctx.rig; rig.position.copy(h.pos); rig.lookAt(h.look.x, rig.position.y, h.look.z); rig.rotateY(PI); this.ctx.flight.speed = 0; this.bubbleSnap = true; if (this.run && this.run.h.onHop) this.run.h.onHop(); if (h.cb) h.cb(); }
+      else if (!h.moved) { m.opacity = 1; h.moved = true; const rig = this.ctx.rig; rig.position.copy(h.pos); rig.lookAt(h.look.x, rig.position.y, h.look.z); rig.rotateY(PI - (rig.userData.yawBias || 0)); this.ctx.flight.speed = 0; this.bubbleSnap = true; if (this.run && this.run.h.onHop) this.run.h.onHop(); if (h.cb) h.cb(); }
       else if (h.t < 0.7) m.opacity = 1 - (h.t - 0.4) / 0.3;
       else { m.opacity = 0; veil.visible = false; this.hopS = null; }
     }
-    if (this.offer) { this.offer.c.update(dt); }
+    if (this.offer) { this.offer.c.update(dt); this.placeOffer(dt); }
+    const gr = this.greeter; if (gr) { const near = gr.pos.distanceToSquared(head) < 14400; if (gr.g.visible !== near) gr.g.visible = near; if (near) { gr.c.update(dt); if (gr.stage.ride) gr.stage.ride(gr, dt, t); } }
     const r = this.run;
     if (r) {
       // keep the Seam raid paused while a mission runs in that world (resumes when it ends)
@@ -728,7 +818,7 @@ export class Missions {
     this.updateBubble(dt, head, dir);
     this.confetti.update(dt);
     this.updateMarker(head);
-    if (this.trArgs) this.redrawTracker();
+    if (this.tracker.visible) this.redrawTracker();
     this.updateTracker(dt);
     if (this.board.visible) { const g = this.ctx.gaze.hit, id = g && g.userData.mission === 'tile' ? g.userData.tile : null; if (id !== this.hover) { this.hover = id; this.drawBoard(); } }
     if (this.dirty) this.rebuildTargets();
@@ -744,7 +834,7 @@ export class Missions {
   rebuildTargets() {
     this.dirty = false; const G = this.gazeTargets, Pw = this.powerTargets; G.length = 0; Pw.length = 0;
     if (this.board.visible) { for (const t of this.tiles) if (t.userData.tile) G.push(t); return; }
-    if (this.tracker.visible) G.push(this.goBtn);
+    if (this.tracker.visible && this.goal && !this.quiet) G.push(this.goBtn);
     if (this.offer) G.push(this.offer.c.proxy);
     if (this.run) { for (const m of this.run.gaze) G.push(m); for (const p of this.run.power) Pw.push(p); }
     if (this.goal && this.pillarOn) G.push(this.pillar);
@@ -755,17 +845,18 @@ export class Missions {
 // ============================================================== a running mission
 class Run {
   constructor(sys, def, anchor) {
-    this.sys = sys; this.def = def; this.anchor = anchor; this.L = sys.frame(anchor);
+    this.sys = sys; this.src = def; this.def = def; this.anchor = anchor; this.L = sys.frame(anchor);
     this.group = new THREE.Group(); sys.scene.add(this.group);
     this.citizens = []; this.creatures = []; this.gaze = []; this.power = []; this.mats = []; this.signs = [];
     this.step = 0; this.won = false; this.raidPrefix = def.world + '#'; this.celebrateAt = anchor.pos.clone(); this.pal = WORLD_PAL[def.world];
     this.objective();
     const lv = def.lv && sys.ctx.levels[def.world], own = lv && lv.goals && lv.goals.find(g => g.id === def.goal);
-    this.h = own ? new LevelJob(this, own) : new (HANDLERS[def.type])(this);
+    if (own) this.def = Object.assign({}, def, { id: 'level:' + def.id }); // the level keeps its own props out: it only hides them for a mission that brings its own
+    this.real = isRealistic(def.world); this.h = own ? new LevelJob(this, own) : new (HANDLERS[def.type])(this);
   }
   spot(name, local) { // named world point from the level, else a local offset from the start view, else null
     const b = this.sys.ctx.levels[this.def.world], v = name && b && b.spots ? b.spots[name] : null;
-    if (v) return (v.isVector3 ? v : v.pos).clone();
+    if (v) return (Array.isArray(v) ? v[0] : v.isVector3 ? v : v.pos).clone();
     return local ? this.L(...local) : null;
   }
   ground(x, y, z) { // local -> world, snapped to the ground in ground-based worlds
@@ -774,11 +865,11 @@ class Run {
   }
   mesh(geo, mat) { const m = new THREE.Mesh(geo, mat || propMaterial()); this.mats.push(m.material); this.group.add(m); return m; }
   citizen(id, pos, state = 'idle', data) {
-    const c = new Citizen(id, this.pal); c.root.position.copy(pos); c.setState(state); this.group.add(c.root); this.citizens.push(c);
+    const c = makeCharacter(id, this.pal, this.def.world); c.root.position.copy(pos); c.setState(state); this.group.add(c.root); this.citizens.push(c);
     if (data) { c.proxy.userData = Object.assign({ gazeable: true, dwell: true, dwellTime: 1.1 }, data); this.gaze.push(c.proxy); }
     return c;
   }
-  sign(text, pos, color) { const s = makeSign(text, color); s.position.copy(pos); this.group.add(s); this.signs.push(s); return s; }
+  sign(text, pos, color = this.sys.accent()) { const s = makeSign(text, color); s.position.copy(pos); this.group.add(s); this.signs.push(s); return s; }
   objective(extra = '') { const def = this.def; this.sys.setTracker(WORLD_NAME[def.world].toUpperCase() + ' · MISSION', def.title, def.steps[Math.min(this.step, def.steps.length - 1)], extra); }
   setStep(i) { this.step = i; this.objective(); }
   dirty() { this.sys.dirty = true; }
@@ -813,7 +904,7 @@ class Rescue {
       if (d.prop === 'balloon') { c.root.scale.setScalar(0.9); }
       return c;
     });
-    this.signObj = run.sign('HELP!', tmpV.copy(this.site).setY(this.site.y + 4.2), '#ff4f8b'); this.signObj.scale.multiplyScalar(2.6);
+    this.signObj = run.sign('Help!', tmpV.copy(this.site).setY(this.site.y + 4.2), '#ff7fa8'); this.signObj.scale.multiplyScalar(2.6);
     if (d.prop === 'balloon') this.signObj.position.y += 7;
     this.haven = run.mesh(prop('haven')); this.haven.position.copy(run.spot(d.havenSpot, d.haven));
     this.havenProxy = proxy(3.4, { mission: 'haven' }); this.havenProxy.position.copy(this.haven.position); run.group.add(this.havenProxy); run.gaze.push(this.havenProxy);
@@ -1106,11 +1197,15 @@ class Relay {
     const d = run.def; this.run = run; this.per = byDiff(d.time); this.cur = 0; this.timer = this.per + 10; this.started = false;
     const named = (d.ringSpots || []).map(n => run.spot(n)).filter(Boolean); // the level may place the rings itself
     this.pts = named.length >= 3 ? named : d.rings.slice(0, byDiff(d.count)).map(r => run.L(...r)); this.n = this.pts.length;
-    this.rings = new THREE.InstancedMesh(prop('ring'), propMaterial(), this.n); this.rings.frustumCulled = false; run.mats.push(this.rings.material); run.group.add(this.rings);
+    this.rings = new THREE.InstancedMesh(prop(run.real ? 'gate' : 'ring'), propMaterial(), this.n); this.rings.frustumCulled = false; run.mats.push(this.rings.material); run.group.add(this.rings);
     const last = this.pts[this.n - 1]; this.dest = last.clone().add(_a.subVectors(last, this.pts[Math.max(0, this.n - 2)]).setY(0).normalize().multiplyScalar(12));
-    this.tower = run.mesh(prop('tower')); this.tower.position.copy(this.dest);
+    if (!run.real) { this.tower = run.mesh(prop('tower')); this.tower.position.copy(this.dest); }
     this.rcv = run.citizen(d.receiver, this.dest, 'wave'); this.rcv.lookAt(this.pts[this.n - 1]);
-    this.cargo = run.mesh(prop(d.cargo)); this.cargo.scale.setScalar(1.4);
+    if (d.world === 'ocean') { // a moored work platform with the receiver on deck
+      const b = run.sys.ctx.levels.ocean, deck = this.deck = new THREE.Group(); deck.position.copy(this.dest); run.group.add(deck); this.deckY = b.groundAt(this.dest.x, this.dest.z);
+      import('./levels/ocean/props.js').then(m => { if (deck.parent && deck.parent.parent) deck.add(m.pontoon()); }).catch(e => console.info('work platform not available', e && e.message));
+    }
+    this.cargo = run.mesh(prop(d.cargo)); this.cargo.scale.setScalar(run.real ? 0.32 : 1.4); // real worlds: hand sized, low on your left
     this.prox = proxy(3.4, { mission: 'ring' }); run.group.add(this.prox); run.gaze.push(this.prox);
     this.paint(); this.focus(); run.celebrateAt.copy(this.dest).y += 3;
   }
@@ -1123,7 +1218,7 @@ class Relay {
   focus() {
     const done = this.cur >= this.n, p = done ? this.dest : this.pts[this.cur];
     this.prox.position.copy(p); this.run.sys.setGoal(p.clone(), done ? this.run.def.destName || (this.run.def.receiver === 'lumi' ? 'Bell Tower' : 'Rooftop') : `Ring ${this.cur + 1}`, 9, 0);
-    if (done) this.run.setStep(0), this.run.sys.setTracker('ALMOST THERE', this.run.def.title, 'Deliver it: look at the tower and pinch, or fly close', '');
+    if (done) this.run.setStep(0), this.run.sys.setTracker('ALMOST THERE', this.run.def.title, `Deliver it: look at ${ROSTER[this.run.def.receiver].name} and pinch, or fly close`, '');
   }
   pass() {
     if (this.run.won) return;
@@ -1135,8 +1230,9 @@ class Relay {
   onGoalHop() { this.pass(); }
   skipTo(n) { for (let i = 0; i < Math.min(n, this.n); i++) this.pass(); }
   update(dt, t, head, dir) {
+    if (this.deck) { const b = this.run.sys.ctx.levels.ocean; if (b) this.deckY += (b.groundAt(this.dest.x, this.dest.z) - this.deckY) * Math.min(1, dt * 1.6); this.deck.position.y = this.deckY; this.rcv.root.position.set(this.dest.x, this.deckY + 0.77, this.dest.z - 1.6); }
     if (this.run.won) { this.rcv.setState('cheer'); return; }
-    if (!this.delivered) { _f.set(dir.x, 0, dir.z).normalize(); _r.set(-_f.z, 0, _f.x); _a.copy(head).addScaledVector(_f, 2.2).addScaledVector(_r, -1.5); _a.y -= 0.9; this.cargo.position.lerp(_a, Math.min(1, dt * 4)); this.cargo.rotation.y += dt; }
+    if (!this.delivered) { _f.set(dir.x, 0, dir.z).normalize(); _r.set(-_f.z, 0, _f.x); const w = this.run.real ? 0.5 : 1; _a.copy(head).addScaledVector(_f, 2.2 * w).addScaledVector(_r, -1.5 * w * 1.15); _a.y -= this.run.real ? 0.62 : 0.9; this.cargo.position.lerp(_a, Math.min(1, dt * 4)); this.cargo.rotation.y += dt; }
     const target = this.cur >= this.n ? this.dest : this.pts[this.cur];
     if (head.distanceToSquared(target) < (this.cur >= this.n ? 100 : 30)) this.pass();
     if (this.started && this.cur < this.n) {
@@ -1148,17 +1244,67 @@ class Relay {
   }
 }
 
-// LEVEL JOB: the level runs this one itself (its goal ticks when done); we point the way and award the medal
+// LEVEL JOB: the level runs this one itself, with its own props (its goal ticks when done). We point the way and award the medal.
+// FIND[id](b, out, head, job) puts the next thing to do in out (world space) and returns the phase (index into def.lvs), or -1 if there is nothing to show.
+const nearest = (b, kind, out, head) => { let best = Infinity, hit = -1; const T = b.targets || []; for (let i = 0; i < T.length; i++) { const t = T[i]; if (t.kind !== kind || !t.alive || !t.pos) continue; const d = t.pos.distanceToSquared(head); if (d < best) { best = d; out.copy(t.pos); hit = 0; } } return hit; };
+const FIND = {
+  'metro-fire': (b, out, head) => nearest(b, 'blaze', out, head),
+  'metro-robbery': (b, out, head, job) => { let best = Infinity, hit = -1; for (const f of job.run.sys.ctx.raids.list) { if (!f.alive) continue; const d = f.pos.distanceToSquared(head); if (d < best) { best = d; out.copy(f.pos); hit = 0; } } return hit; },
+  'metro-crime': (b, out, head, job) => { // the level counts a clue when you study it from close by; keep the same rule to know which are left
+    const seen = job.seen || (job.seen = [0, 0, 0]), gz = job.run.sys.ctx.gaze.hit; let best = Infinity, hit = -1;
+    for (let i = 0; i < 3; i++) { const p = b.spots[CLUE[i]]; if (seen[i] > 0.9) continue; const d = p.distanceTo(head); if (d < 7 && ((b.clues && gz === b.clues[i]) || d < 2.6)) { seen[i] += job.dt; if (seen[i] > 0.9 && b.findClue) b.findClue(i); } if (d < best) { best = d; out.copy(p); hit = 0; } } return hit; },
+  'metro-tower': (b, out) => { out.copy(b.spots.tower); return 0; },
+  'ocean-boat': (b, out, head) => nearest(b, 'leak', out, head),
+  'ocean-rig': (b, out, head) => nearest(b, 'fire', out, head),
+  'ocean-whirlpool': (b, out, head) => nearest(b, 'core', out, head),
+  'ocean-raft': (b, out, head) => { const n = nearest(b, 'water', out, head); if (n < 0) out.copy(b.spots.raft); return 0; },
+  'ocean-cleanup': (b, out, head) => { // the nearest container still in the lane (small floating bits do not count)
+    const c = b.spots.freight; let best = Infinity, hit = -1; for (const g of b.grabbables) { if (!g.obj || !(g.radius > 1) || g.alive === false) continue; g.obj.getWorldPosition(tmpV); if (Math.hypot(tmpV.x - c.x, tmpV.z - c.z) > 62) continue; const d = tmpV.distanceToSquared(head); if (d < best) { best = d; out.copy(tmpV); hit = 0; } } return hit; },
+  'summit-climbers': (b, out) => { const go = b.sites.cl.st === 'carry'; out.copy(go ? b.spots.camp : b.spots.climbers); return go ? 1 : 0; },
+  'summit-avalanche': (b, out) => { const a = b.sites.av; if (a.st === 'run') out.copy(a.pos).add(b.root.position); else out.copy(b.spots.avalanche); return 0; },
+  'summit-cablecar': (b, out) => { const st = b.sites.cc.st, go = st === 'held' || st === 'free' || st === 'land'; out.copy(go ? b.spots.dock : b.spots.cableCar); return go ? 1 : 0; },
+  'summit-forest': (b, out, head) => { if (b.sites.mT.alive) { out.copy(b.sites.mT.pos); return 0; } let best = Infinity, hit = -1; for (const p of b.sites.plots) { if (p.on) continue; const x = p.x + b.root.position.x, y = p.y + b.root.position.y, z = p.z + b.root.position.z, d = (x - head.x) ** 2 + (z - head.z) ** 2; if (d < best) { best = d; out.set(x, y, z); hit = 1; } } return hit; },
+  'summit-stream': (b, out, head) => { let best = Infinity, hit = -1; for (const l of b.sites.dam.list) { if (l.out) continue; l.o.getWorldPosition(tmpV); const d = tmpV.distanceToSquared(head); if (d < best) { best = d; out.copy(tmpV); hit = 0; } } return hit; },
+  'orbit-satellite': (b, out, head) => nearest(b, 'panel', out, head),
+  'orbit-junk': (b, out, head) => nearest(b, 'junk', out, head),
+  'orbit-astronaut': (b, out, head) => { let best = Infinity, hit = -1; for (const o of b.root.children) { if (o.name !== 'astronaut' || !o.visible) continue; o.getWorldPosition(tmpV); const d = tmpV.distanceToSquared(head); if (d < best) { best = d; out.copy(tmpV); hit = 0; } } return hit; },
+  'orbit-hauler': (b, out, head, job) => { const M = job.boss(), g = M && M.g; if (g) { out.copy(g.position); out.y += 6; } else out.copy(b.miniBoss.center); return 0; }
+};
+const CLUE = ['clue1', 'clue2', 'clue3'];
 class LevelJob {
   constructor(run, goal) {
-    const d = run.def; this.run = run; this.goal = goal; run.allowRaid = true;
-    const at = run.spot(d.at || d.from || d.siteSpot) || run.spot(d.needs && d.needs[0]);
-    if (at) { run.sys.setGoal(at, d.title, 14, 4); run.celebrateAt.copy(at).y += 3; }
-    run.sys.setTracker(WORLD_NAME[d.world].toUpperCase() + ' · MISSION', d.title, d.lv, '');
+    const d = run.src, sys = run.sys; this.run = run; this.goal = goal; run.allowRaid = true; this.b = sys.ctx.levels[d.world]; this.find = FIND[d.id]; this.at = new THREE.Vector3(); this.prev = new THREE.Vector3(); this.dir = new THREE.Vector3(0, 0, 1); this.phase = -2; this.dt = 0; this.t = 0; this.wait = -1;
+    const S = this.b.spots, v = [d.at, d.from, d.siteSpot, d.needs && d.needs[0]].map(k => k && S[k]).find(Boolean); this.liveSpot = v && v.isVector3 ? v : null; if (v) this.at.copy(Array.isArray(v) ? v[0] : v);
+    this.prev.copy(this.at); run.celebrateAt.copy(this.at).y += 3;
+    const wr = sys.ctx.getRun();
+    if (wr && d.raid && !(sys.ctx.raids.active && sys.ctx.raids.alive)) wr.startZone();
+    if (wr && d.boss && !wr.ctx.miniBoss.active) { sys.ctx.raids.clear(); sys.ctx.raids.hideOrbs(); wr.bossDone = false; wr.startMiniBoss(); }
+    this.seek(sys.ctx.rig.position);
   }
+  boss() { const wr = this.run.sys.ctx.getRun(); return wr && wr.ctx.miniBoss; }
   onHit() { return true; }
   skipTo() { this.goal.done = true; }
-  update() { if (this.goal.done && !this.run.won) this.run.sys.complete(); }
+  seek(head) {
+    const d = this.run.src, sys = this.run.sys; let n = 0;
+    try { if (this.find) n = this.find(this.b, this.at, head, this); else if (this.liveSpot) this.at.copy(this.liveSpot); } catch (e) { if (!this.warned) { this.warned = true; console.warn('mission marker', d.id, e); } }
+    if (n === this.phase) return; this.phase = n;
+    if (n < 0) { sys.goal = null; sys.marker.visible = false; return; }
+    const pick = (a, one) => (a && a[n] !== undefined ? a[n] : one);
+    sys.setGoal(this.at, pick(d.marks, d.mark || d.title), pick(d.backs, d.back ?? 14), d.lift ?? 4); sys.live = this.at; sys.dirty = true;
+    sys.setTracker(WORLD_NAME[d.world].toUpperCase() + ' · MISSION', d.title, pick(d.lvs, d.lv), '');
+  }
+  hopSpot(g) { // things that move: land in front of them, on their way
+    if (this.run.src.id === 'ocean-boat') { // always on the side of the hull where this leak is
+      const p = g.clone().sub(this.b.spots.boat).setY(0); if (p.lengthSq() < 0.01) return null; p.normalize().multiplyScalar(11).add(g); p.y = g.y + 3; return p;
+    }
+    if (this.run.src.id !== 'metro-tram') return null;
+    const p = g.clone().addScaledVector(this.dir, 21); p.y = g.y + 1.2; return p;
+  }
+  update(dt, t, head) {
+    this.dt = dt;
+    if (this.goal.done) { if (this.wait < 0) { this.wait = this.run.src.wait || 0; this.run.sys.goal = null; this.run.sys.live = null; this.run.sys.marker.visible = false; } this.wait -= dt; if (this.wait <= 0 && !this.run.won) { this.run.celebrateAt.copy(this.at).y += 3; this.run.sys.complete(); } return; }
+    this.seek(head); _a.subVectors(this.at, this.prev); if (_a.lengthSq() > 0.25) { this.dir.copy(_a.setY(0)).normalize(); this.prev.copy(this.at); }
+  }
 }
 
 // shared base for the spot missions: N things you aim at (gaze + pinch, any power, or fly close)
@@ -1207,9 +1353,10 @@ class Douse extends Points {
 // FIX: reconnect / freeze / repair glowing points (in order when d.order)
 class Fix extends Points {
   constructor(run) {
-    const d = run.def, n = byDiff(d.count); super(run, d.fixKind === 'freeze' ? 'crack' : 'node', n);
+    const d = run.def, n = byDiff(d.count); super(run, d.fixKind === 'freeze' ? (run.real ? 'fissure' : 'crack') : 'node', n);
     const c = run.spot(d.at, d.atLocal), r = d.spread || 4; this.cur = 0;
     for (let i = 0; i < n; i++) this.item(ringPos(c, i, n, r, d.fixKind === 'freeze' ? 0 : (i % 2) * 1.6), 1.4, this.seal);
+    if (run.real && d.fixKind === 'freeze') { const b = run.sys.ctx.levels[d.world]; for (const it of this.items) { const y = b.groundAt(it.pos.x, it.pos.z, it.pos.y); if (Number.isFinite(y)) it.pos.y = y + 0.32; } }
     this.num = null; this.paint(); run.sys.setGoal(c.clone(), 'Repairs', 14, 4); run.celebrateAt.copy(c).y += 3; run.objective(`${n} to fix`);
   }
   paint() {

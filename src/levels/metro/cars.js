@@ -20,13 +20,16 @@ function geos(kind, color) {
 }
 /** { group, mesh, mass, radius, size, dent(worldPoint), lod(distSq) } */
 export function makeParkedCar(U, kind, color) {
-  const g = geos(kind, color), mesh = new THREE.Mesh(g.lo, carMaterial(U)), group = new THREE.Group(); group.add(mesh); group.name = 'car-' + kind; let own = null;
+  const g = geos(kind, color), mesh = new THREE.Mesh(g.lo, carMaterial(U)), group = new THREE.Group(); group.add(mesh); group.name = 'car-' + kind; let own = null, up = null, pane = null;
   const v = new THREE.Vector3(), c = new THREE.Vector3();
   return {
+    /** The detailed model has arrived: from here on this car is that model. */
+    upgrade(m) { up = m; if (!own) { mesh.geometry = m.geos[1]; mesh.material = m.mat; } if (m.clearGeo && !own) { pane = new THREE.Mesh(m.clearGeo, m.clear); mesh.add(pane); } },
+    dented: () => !!own,
     group, mesh, kind, mass: kind === 'van' ? 3 : kind === 'truck' ? 2.6 : kind === 'suv' ? 2.2 : 1.8, radius: kind === 'van' ? 2.1 : 1.8,
-    lod(d2) { if (!own) { const w = d2 < 50 * 50 ? g.hi : d2 > 60 * 60 ? g.lo : mesh.geometry; if (mesh.geometry !== w) mesh.geometry = w; } },
+    lod(d2) { if (pane) pane.visible = d2 < 45 * 45; if (up) { if (!own) { const w = d2 < 16 * 16 ? up.geos[0] : d2 < 34 * 34 ? up.geos[1] : up.geos[2]; if (mesh.geometry !== w) mesh.geometry = w; } return; } if (!own) { const w = d2 < 50 * 50 ? g.hi : d2 > 60 * 60 ? g.lo : mesh.geometry; if (mesh.geometry !== w) mesh.geometry = w; } },
     dent(p, force = 1) {
-      if (!own) { own = g.hi.clone(); own.setAttribute('position', g.hi.attributes.position.clone()); own.setAttribute('color', g.hi.attributes.color.clone()); mesh.geometry = own; }
+      if (!own) { own = (up ? up.geos[0] : g.hi).clone(); mesh.geometry = own; }
       const P = own.attributes.position, C = own.attributes.color; mesh.worldToLocal(c.copy(p)); const R = 1.15; if (c.length() > 1.6) c.setLength(1.6);
       for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); const d = v.distanceTo(c); if (d > R) continue; const k = (1 - d / R) * 0.34 * Math.min(1.5, force), n = Math.sin(v.x * 17 + v.y * 23) * Math.cos(v.z * 19); P.setXYZ(i, v.x - v.x * k * (0.7 + n * 0.4), v.y - (v.y - 0.45) * k * (0.6 - n * 0.3), v.z - v.z * k * 0.35); const s = 1 - k * 0.9; C.setXYZ(i, C.getX(i) * s, C.getY(i) * s, C.getZ(i) * s); }
       P.needsUpdate = C.needsUpdate = true; own.computeVertexNormals();

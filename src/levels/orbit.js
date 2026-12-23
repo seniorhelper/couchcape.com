@@ -5,6 +5,7 @@ import { PRESETS } from '../gfx/lighting.js';
 import { asteroidGeometry } from '../gfx/materials.js';
 import * as K from './ocean/kit.js';
 import * as C from './orbit/craft.js';
+import { modelObject, compact } from './onedraw.js';
 import { createEarth, createSun } from './orbit/earth.js';
 
 if (!PRESETS.orbit) PRESETS.orbit = {
@@ -45,7 +46,17 @@ export const LEVEL = {
 
     /* ---------------- 1. satellite: three torn-off panels to bring back ---------------- */
     const sat = C.satellite(); sat.position.copy(SAT); sat.rotation.set(0.15, 0.75, 0.1); root.add(sat); sat.updateWorldMatrix(true, true); let fixed = 0; const satLamp = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff7a3a })); satLamp.position.set(2.6, 5.7, 1.4); sat.add(satLamp);
-    [V(-104, 32, -74), V(-133, 9, -70), V(-96, 12, -112)].forEach((p, i) => { const o = C.loosePanel(); o.position.copy(p); o.rotation.set(R(0, 6), R(0, 6), 0); root.add(o); const slot = C.SAT_SLOTS[i].clone().applyMatrix4(sat.matrixWorld).sub(offset), it = free(o, 60, 2.6, 0.12); it.slot = slot; it.thrown = () => { if (aimed(it, slot, 0.85)) it.seek = slot; }; nudgeable(it, slot, 'panel'); });
+    const satOld = sat.children.filter(c => c !== satLamp), loose = []; [V(-104, 32, -74), V(-133, 9, -70), V(-96, 12, -112)].forEach((p, i) => { const o = C.loosePanel(); o.position.copy(p); o.rotation.set(R(0, 6), R(0, 6), 0); root.add(o); const slot = C.SAT_SLOTS[i].clone().applyMatrix4(sat.matrixWorld).sub(offset), it = free(o, 60, 2.6, 0.12); it.slot = slot; loose.push(it); it.thrown = () => { if (aimed(it, slot, 0.85)) it.seek = slot; }; nudgeable(it, slot, 'panel'); });
+
+    // the detailed satellite takes over once loaded: same four wing places, one wing still on, three to bring back
+    let gone = false; off.push(() => { gone = true; });
+    (async () => { try {
+      const under = o => { for (let a = o; a; a = a.parent) if (/^panel_/.test(a.name)) return true; return false; }, S = 1.5, bus = await modelObject('satellite', { pick: o => !under(o), key: '-bus', far: 70, size: S, lift: -1.3 * S }), wing = await compact('satellite', o => { for (let a = o; a; a = a.parent) if (a.name === 'panel_l') return true; return false; }, '-wing'); if (!bus || !wing || gone) return;
+      const W1 = 1.12, geo = wing.geo.clone(); geo.computeBoundingBox(); const bc = geo.boundingBox.getCenter(V()), len = (geo.boundingBox.max.x - geo.boundingBox.min.x) * W1; geo.translate(-bc.x, -bc.y, -bc.z).scale(W1, W1, W1).computeBoundingSphere(); const mk = () => { const m = new THREE.Mesh(geo, bus.userData.mat); m.name = 'solar-wing'; return m; };
+      const root0 = 0.74 * S, at = [root0 + len / 2, root0 + len * 1.5 + 0.06, -(root0 + len * 1.5 + 0.06)], drop = list => list.forEach(o => { o.removeFromParent(); o.traverse(m => { if (m.geometry) m.geometry.dispose(); }); });
+      drop(satOld); sat.add(bus); const on = mk(); on.position.x = -at[0]; on.rotation.z = Math.PI; sat.add(on); const top = bus.userData.c.geo.boundingBox.max.y; satLamp.position.set(0, (top - 1.3) * S + 0.15, 0); satLamp.scale.setScalar(0.6);
+      sat.updateWorldMatrix(true, true); loose.forEach((it, i) => { drop([...it.obj.children]); const m = mk(); if (at[i] < 0) m.rotation.z = Math.PI; it.obj.add(m); it.slot.set(at[i], 0, 0).applyMatrix4(sat.matrixWorld).sub(offset); });
+    } catch (e) { console.warn('orbit model', e && e.message); } })();
 
     /* ---------------- 2. junk field and burn path ---------------- */
     const shapes = C.junkPieces(); let burned = 0; for (let i = 0; i < 9; i++) { const [src, rad, kg] = shapes[i % 6], o = src.clone(); o.position.copy(JUNK).add(V(R(-34, 34), R(-20, 20), R(-30, 30))); o.rotation.set(R(0, 6), R(0, 6), R(0, 6)); root.add(o); const it = free(o, kg, rad, R(0.15, 0.6)); it.junk = true; it.thrown = () => { if (aimed(it, MOUTH, 0.8)) it.seek = MOUTH; }; nudgeable(it, MOUTH, 'junk'); }
@@ -61,7 +72,7 @@ export const LEVEL = {
       if (ast.push >= 1 && !ast.away) { ast.away = true; self.alive = false; done('asteroid'); K.tell(ctx, 'It is turning! A small push, far away, makes a big miss. Nicely done.', 'Mission control', 7); } else if (!ast.said && ast.push > 0.4) { ast.said = true; toast('The asteroid is drifting off course. Keep pushing!'); } }, { kind: 'rock' }); targets.push(rockT);
 
     /* ---------------- 4. two astronauts to guide home ---------------- */
-    let home = 0; const crew = [[V(-66, -22, 34), 0xb8402c], [V(62, 26, 26), 0x2f62a8]].map(([p, c], i) => { const g = C.astronaut(c); g.position.copy(p); g.scale.setScalar(1.05); root.add(g); return { g, p, i, tumble: 1, met: false, inb: false, done: false, puff: 0, say: 0 }; });
+    let home = 0; const crew = [[V(-66, -22, 34), 0xb8402c], [V(62, 26, 26), 0x2f62a8]].map(([p, c], i) => { const g = C.astronaut(c); g.position.copy(p); g.scale.setScalar(1.05); g.userData.person = true; root.add(g); return { g, p, i, tumble: 1, met: false, inb: false, done: false, puff: 0, say: 0 }; });
 
     /* ---------------- 5. salvage hauler ---------------- */
     const haul = C.hauler(); haul.position.copy(HAUL).add(V(0, -14, -14)); haul.scale.setScalar(1.5); root.add(haul); let haulOff = false;
@@ -78,6 +89,7 @@ export const LEVEL = {
       raids: [{ center: W(V(70, 14, -40)), name: 'Salvage Drones', foes: 4 }, { center: W(V(-95, 26, -130)), name: 'Scrap Echoes', foes: 5 }, { center: W(V(10, 30, -250)), name: 'Hauler Guards', foes: 6 }],
       rescues: [W(V(-30, 14, -52)), W(V(96, -8, -58)), W(V(-20, 42, -210))], secrets: [W(V(0, -26, 26)), W(V(-150, -24, -150)), W(V(118, 112, -470))],
       lesson: 'You left the sky cleaner than you found it. Nobody owns space, so everybody has to look after it.', miniBoss: { center: W(HAUL), name: 'The Runaway Salvager', look: W(HAUL) },
+      people: crew.map(c => c.g), 
       spots: { satellite: W(SAT), junkField: W(JUNK), burnPath: W(MOUTH), asteroid: rockT.pos, station: W(V(0, 0, 0)), airlock: W(LOCK), astronauts: crew.map(c => W(c.p)), seeds },
       groundAt() { return null; }, // nothing to land on: fall-through systems treat null as open space
       update(dt, t) {

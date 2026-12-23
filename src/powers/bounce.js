@@ -29,7 +29,7 @@ export default function make(K) {
     stop(h) { if (h.slot !== 'charged') return; const o = cup[h.i]; cup[h.i] = null; if (!o) return; if (h.cancel || !K.safe(h.origin, h.dir, 60, 1.5)) { K.free(o); return; } const k = Math.min(1, h.t / 1.5); send(h, 26 + Math.min(20, h.vel.length() * 8), 0.14 + 0.3 * k, 5 + Math.round(4 * k), o); K.recoil(h.i, h.dir); K.sfx('boing', h.origin, 1); },
     update(dt) {
       for (const b of balls) {
-        if (!b.on) continue; b.life -= dt; b.turn -= dt; if (b.life <= 0) { K.burst(b.pos, 10, K.hex, 2, 0.08, 0.4, 2); end(b); continue; } b.prev.copy(b.pos); b.vel.y -= 4 * dt; b.pos.addScaledVector(b.vel, dt); b.sq += (1 - b.sq) * Math.min(1, dt * 10);
+        if (!b.on) continue; b.life -= dt; b.turn -= dt; if (b.life <= 0) { K.burst(b.pos, 10, K.hex, 2, 0.08, 0.4, 2); end(b); continue; } b.prev.copy(b.pos); b.vel.y -= 4 * K.grav() * dt; b.pos.addScaledVector(b.vel, dt); b.sq += (1 - b.sq) * Math.min(1, dt * 10);
         const len = _n.subVectors(b.pos, b.prev).length(); if (len > 1e-4) { K.trace(b.prev, _n.divideScalar(len), len + b.size, 0, hit, b.last); if (hit.target || hit.ground) { b.pos.copy(hit.point); _b.copy(hit.normal); bounceOff(b, _b, hit.target); b.turn = 1.1; } else if (b.turn <= 0 && b.n < b.max) { b.turn = 1.1; const nx = K.nearest(b.pos, 60, b.last); if (nx) { _b.copy(b.vel).normalize().negate(); bounceOff(b, _b, null); } else b.life = Math.min(b.life, 1); } }
         if (b.orb) { b.orb.position.copy(b.pos); b.orb.scale.set(b.size / Math.sqrt(b.sq), b.size / Math.sqrt(b.sq), b.size * b.sq); b.orb.lookAt(_a.copy(b.pos).add(b.vel)); }
       }

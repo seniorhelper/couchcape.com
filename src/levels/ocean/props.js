@@ -103,24 +103,25 @@ export function lighthouseIsland(r) {
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); const land = new THREE.Mesh(g, materials().rock); land.name = 'island'; land.userData.matLocked = true;
   // skerries
   const R = mulberry(19); for (let i = 0; i < 9; i++) { const a = R() * TAU, d = r * (1.15 + R() * 0.6), s = 1.5 + R() * 3.5, q = new THREE.IcosahedronGeometry(1, 2), p = q.attributes.position; for (let k = 0; k < p.count; k++) { const x = p.getX(k), y = p.getY(k), z = p.getZ(k), t = 0.7 + noise3(x * 1.6 + i * 5, y * 1.6, z * 1.6, 3) * 0.7; p.setXYZ(k, x * t, y * t, z * t); } q.computeVertexNormals(); P.add('rock', q, 0x4a463f, { p: [Math.cos(a) * d, -0.3, Math.sin(a) * d], s: [s, s * 0.6, s * 0.8], y0: -0.2, y1: 1.4 }); }
+  const T = new Parts(33); // the tower is its own piece: the detailed model takes its place when it has loaded
   // tower: tapered granite, two painted bands, gallery, lantern room
   const base = 9.4, rad = h => lerp(4.1, 2.45, Math.pow(h / 26, 0.8)); const prof = (h0, h1) => { const p = []; for (let i = 0; i <= 6; i++) { const h = lerp(h0, h1, i / 6); p.push(new THREE.Vector2(rad(h), base + h)); } return new THREE.LatheGeometry(p, 40); };
-  for (const [a, b, k] of [[0, 7, 0xe2ddd0], [7, 13, 0xa23a2c], [13, 20, 0xe2ddd0], [20, 26, 0xa23a2c]]) P.add('stone', prof(a, b), k, { ao: 0.2 });
-  P.cyl('stone', 4.7, 4.4, 1.1, 0x8b857a, { p: [0, base + 0.3, 0], seg: 40 }).cyl('stone', 2.6, 3.6, 0.9, 0xd9d3c4, { p: [0, base + 26.2, 0], seg: 40 }).cyl('stone', 3.65, 3.65, 0.25, 0x6d6a64, { p: [0, base + 26.75, 0], seg: 40 });
-  const ringP = Array.from({ length: 17 }, (_, i) => [Math.cos(i / 16 * TAU) * 3.45, base + 26.85, Math.sin(i / 16 * TAU) * 3.45]); P.rail('steel', ringP, 1.1, 0.035, 0x1e2224, 1.4);
-  P.cyl('steel', 1.9, 1.9, 1, 0x3b4246, { p: [0, base + 27.4, 0], seg: 24 }); for (let i = 0; i < 12; i++) { const a = i / 12 * TAU, x = Math.cos(a) * 1.85, z = Math.sin(a) * 1.85; P.bar('steel', [x, base + 27.8, z], [x, base + 30.4, z], 0.05, 0x23282a); } P.cyl('steel', 2.1, 0.5, 1.3, 0x7c2f26, { p: [0, base + 31, 0], seg: 24 }).add('steel', new THREE.SphereGeometry(0.4, 12, 8), 0x7c2f26, { p: [0, base + 31.9, 0] }).bar('steel', [0, base + 32, 0], [0, base + 34, 0], 0.03, 0x222222);
-  P.add('glow', new THREE.SphereGeometry(0.55, 16, 12), 0xfff2c8, { p: [0, base + 29, 0], ao: 0, dirt: 0 });
-  for (const [h, a] of [[4, 0.4], [10, 2.3], [16, 4.1], [21, 0.9]]) { const q = rad(h) + 0.02; P.box('glass', 0.7, 1.2, 0.2, 0x14202a, { p: [Math.sin(a) * q, base + h, Math.cos(a) * q], r: [0, a, 0] }).box('stone', 1, 0.16, 0.3, 0x8b857a, { p: [Math.sin(a) * (q + 0.02), base + h - 0.7, Math.cos(a) * (q + 0.02)], r: [0, a, 0] }); }
-  P.box('wood', 1.3, 2.3, 0.2, 0x3a5a4a, { p: [0, base + 1.9, 4.05] });
+  for (const [a, b, k] of [[0, 7, 0xe2ddd0], [7, 13, 0xa23a2c], [13, 20, 0xe2ddd0], [20, 26, 0xa23a2c]]) T.add('stone', prof(a, b), k, { ao: 0.2 });
+  T.cyl('stone', 4.7, 4.4, 1.1, 0x8b857a, { p: [0, base + 0.3, 0], seg: 40 }).cyl('stone', 2.6, 3.6, 0.9, 0xd9d3c4, { p: [0, base + 26.2, 0], seg: 40 }).cyl('stone', 3.65, 3.65, 0.25, 0x6d6a64, { p: [0, base + 26.75, 0], seg: 40 });
+  const ringP = Array.from({ length: 17 }, (_, i) => [Math.cos(i / 16 * TAU) * 3.45, base + 26.85, Math.sin(i / 16 * TAU) * 3.45]); T.rail('steel', ringP, 1.1, 0.035, 0x1e2224, 1.4);
+  T.cyl('steel', 1.9, 1.9, 1, 0x3b4246, { p: [0, base + 27.4, 0], seg: 24 }); for (let i = 0; i < 12; i++) { const a = i / 12 * TAU, x = Math.cos(a) * 1.85, z = Math.sin(a) * 1.85; T.bar('steel', [x, base + 27.8, z], [x, base + 30.4, z], 0.05, 0x23282a); } T.cyl('steel', 2.1, 0.5, 1.3, 0x7c2f26, { p: [0, base + 31, 0], seg: 24 }).add('steel', new THREE.SphereGeometry(0.4, 12, 8), 0x7c2f26, { p: [0, base + 31.9, 0] }).bar('steel', [0, base + 32, 0], [0, base + 34, 0], 0.03, 0x222222);
+  T.add('glow', new THREE.SphereGeometry(0.55, 16, 12), 0xfff2c8, { p: [0, base + 29, 0], ao: 0, dirt: 0 });
+  for (const [h, a] of [[4, 0.4], [10, 2.3], [16, 4.1], [21, 0.9]]) { const q = rad(h) + 0.02; T.box('glass', 0.7, 1.2, 0.2, 0x14202a, { p: [Math.sin(a) * q, base + h, Math.cos(a) * q], r: [0, a, 0] }).box('stone', 1, 0.16, 0.3, 0x8b857a, { p: [Math.sin(a) * (q + 0.02), base + h - 0.7, Math.cos(a) * (q + 0.02)], r: [0, a, 0] }); }
+  T.box('wood', 1.3, 2.3, 0.2, 0x3a5a4a, { p: [0, base + 1.9, 4.05] });
   // keeper's cottage, wall, path, bench
   P.box('stone', 6, 3, 4.4, 0xd8d2c2, { p: [-8.2, base + 1.4, 1], bv: 0.05 }); const rs = new THREE.Shape(); rs.moveTo(-2.6, 0); rs.lineTo(2.6, 0); rs.lineTo(0, 2); rs.closePath(); const roof = new THREE.ExtrudeGeometry(rs, { depth: 6.6, bevelEnabled: false }); roof.translate(0, 0, -3.3); P.add('stone', roof, 0x5a3a30, { p: [-8.2, base + 2.85, 1], r: [0, Math.PI / 2, 0], ao: 0.2 }).box('stone', 0.8, 1.8, 0.8, 0x8b5a48, { p: [-10, base + 5, 1] }); for (const x of [-9.8, -6.6]) P.box('glass', 0.9, 1, 0.1, 0x14202a, { p: [x, base + 1.6, 3.23] }); P.box('wood', 0.95, 2, 0.1, 0x7c2f26, { p: [-8.2, base + 1, 3.23] });
   P.box('stone', 3, 0.14, 6, 0x9a9384, { p: [0, base + 0.2, 7] }).box('wood', 2, 0.1, 0.5, 0x7a5c3d, { p: [4.4, base + 0.75, 5] }).box('wood', 0.1, 0.5, 0.5, 0x7a5c3d, { p: [3.6, base + 0.45, 5] }).box('wood', 0.1, 0.5, 0.5, 0x7a5c3d, { p: [5.2, base + 0.45, 5] });
-  const g0 = P.build(materials(), 'lighthouse'); g0.add(land);
+  const g0 = P.build(materials(), 'lighthouse'); g0.add(land); const tower = T.build(materials(), 'lighthouse'); g0.add(tower);
   // the lens throws two soft beams
   const lamp = new THREE.Group(); lamp.position.y = base + 29; const bg = new THREE.CylinderGeometry(6, 0.5, 90, 20, 1, true); bg.rotateZ(-Math.PI / 2); bg.translate(45.5, 0, 0);
   const bm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uA: { value: 0.12 } }, vertexShader: 'varying float vX; varying vec3 vN, vV; void main(){ vX = position.x / 90.; vec4 m = modelViewMatrix * vec4(position, 1.); vN = normalMatrix * normal; vV = -m.xyz; gl_Position = projectionMatrix * m; }', fragmentShader: 'uniform float uA; varying float vX; varying vec3 vN, vV; void main(){ float e = abs(dot(normalize(vN), normalize(vV))); float a = uA * pow(1. - vX, 1.6) * e * e; gl_FragColor = vec4(vec3(1., .92, .7) * a, 1.); }' });
   for (const k of [0, 1]) { const b = new THREE.Mesh(bg, bm); b.rotation.y = k * Math.PI; lamp.add(b); } lamp.name = 'lamp'; g0.add(lamp);
-  return { group: g0, lamp, beam: bm, top: base, heightAt: H };
+  return { group: g0, tower, lamp, beam: bm, top: base, heightAt: H };
 }
 
 /* ---------- whale (13 m humpback) : one mesh, tail beat and body curl in the vertex shader. Head towards +Z ---------- */

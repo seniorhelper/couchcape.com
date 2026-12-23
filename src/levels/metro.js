@@ -2,6 +2,8 @@
 // Grid: streets every 100 m (18 m wide), blocks 82 m with 6 m pavements. Player arrives over the main avenue (x = 0) looking
 // north: park on the left, Civic Street Bank on the right, the condemned tower and the rooftop fire further up.
 import * as THREE from 'three';
+import { splitMesh, cells } from './chunk.js';
+import { dressCity } from './metro/dress.js';
 import { PRESETS } from '../gfx/lighting.js';
 import { Quads, bakeShadowMap, facadeMaterial, roadMaterial, pavementMaterial, surfaceMaterial, citify, mulberry } from './metro/shade.js';
 import { Prop, propMaterial, lampGeo, signalGeo, benchGeo, binGeo, hydrantGeo, bollardGeo, grateGeo, treeGeos, leafMaterial, signAtlas, smokeColumn, flameSheet, tramGeo, lin } from './metro/props.js';
@@ -131,7 +133,7 @@ export const LEVEL = {
 
     /* ================================================================ facades + trims + signs */
     for (const k in F) { if (F[k].p.length) { const m = add(F[k].build(), facadeMaterial(k, U), 'facade-' + k); m.frustumCulled = false; } }
-    add(trim.build(), surfaceMaterial('stone', U, { vertexColors: true, key: 'v' }), 'trim'); add(roof.build(), surfaceMaterial('asphalt', U, { vertexColors: true, color: 0xffffff, key: 'v' }), 'roofs');
+    for (const m of splitMesh(new THREE.Mesh(trim.build(), surfaceMaterial('stone', U, { vertexColors: true, key: 'v' })), cells(400, -400, -400))) { m.name = 'trim'; root.add(m); } add(roof.build(), surfaceMaterial('asphalt', U, { vertexColors: true, color: 0xffffff, key: 'v' }), 'roofs');
     // city-wide props that never move
     const signMat = citify(new THREE.MeshStandardMaterial({ map: sg.tex, roughness: 0.55, metalness: 0 }), U, { key: 'sign', local: true, body: 'cEmis += diffuseColor.rgb * .1;' });
 
@@ -172,15 +174,16 @@ export const LEVEL = {
     const pathAt = (s, out, dir) => { s = ((s % loopLen) + loopLen) % loopLen; let i = Math.min(tramPts.length - 1, Math.floor(s / loopLen * tramPts.length)); while (tramLen[i] > s) i--; while (tramLen[i + 1] < s) i++; const a = tramPts[i], b = tramPts[(i + 1) % tramPts.length], t = (s - tramLen[i]) / (tramLen[i + 1] - tramLen[i]); out.lerpVectors(a, b, t); if (dir) dir.subVectors(b, a).normalize(); return out; };
 
     const pq = plant.q, sq = site.q; for (const src of [sq, awn.q]) { const o = pq.p.length / 3; for (const k of ['p', 'n', 'u', 'c']) { const s = src[k], t = pq[k]; for (let i = 0; i < s.length; i++) t.push(s[i]); } for (let i = 0; i < src.i.length; i++) pq.i.push(src.i[i] + o); }
-    const propLocal = propMaterial(U, { local: true }), propFree = propMaterial(U); add(plant.build(), propLocal, 'city-props');
+    const propLocal = propMaterial(U, { local: true }), propFree = propMaterial(U); for (const m of splitMesh(new THREE.Mesh(plant.build(), propLocal), cells(260, -390, -390))) { m.name = 'city-props'; root.add(m); }
     const signs = add(signsQ.build(), signMat, 'signs'); signs.renderOrder = 0;
 
     /* ================================================================ instanced street furniture */
     // Street furniture is drawn only near you and in front of you: the list is re-packed a few times a second, without allocation.
-    const fields = [], RK = [1, 0.75, 0.55][tier] || 1, inst = (geo, mat, list, name, f, far = 150) => {
+    const fields = [], RK = [1, 0.75, 0.55][tier] || 1, inst = (geo, mat, list, name, f, far = 150, { min = 0, parent = root } = {}) => {
       const m = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length)), o = new THREE.Object3D(), all = new Float32Array(Math.max(1, list.length) * 16);
-      list.forEach((p, i) => { o.scale.setScalar(1); o.rotation.set(0, 0, 0); f(o, p, i); o.updateMatrix(); o.matrix.toArray(all, i * 16); m.setMatrixAt(i, o.matrix); }); m.frustumCulled = false; m.name = name; m.count = list.length; root.add(m); fields.push({ m, all, n: list.length, far: far * RK }); return m; };
-    const pack = (fd, hx, hy, hz, dx, dz) => { const A = fd.all, B2 = fd.m.instanceMatrix.array, R2 = fd.far * fd.far; let k = 0; for (let i = 0; i < fd.n; i++) { const o = i * 16, x = A[o + 12] - hx, z = A[o + 14] - hz, d2 = x * x + z * z + hy * hy; if (d2 > R2) continue; if (d2 > 200 && x * dx + z * dz < -0.12 * Math.sqrt(d2)) continue; for (let j = 0; j < 16; j++) B2[k + j] = A[o + j]; k += 16; } fd.m.count = k / 16; fd.m.visible = k > 0; fd.m.instanceMatrix.needsUpdate = true; };
+      list.forEach((p, i) => { o.scale.setScalar(1); o.rotation.set(0, 0, 0); f(o, p, i); o.updateMatrix(); o.matrix.toArray(all, i * 16); m.setMatrixAt(i, o.matrix); }); m.frustumCulled = false; m.name = name; m.count = list.length; parent.add(m); fields.push({ m, all, n: list.length, far: far * RK, min }); return m; };
+    const drop = name => { const i = fields.findIndex(f => f.m.name === name); if (i < 0) return; const f = fields.splice(i, 1)[0]; f.m.removeFromParent(); f.m.geometry.dispose(); f.m.dispose(); };
+    const pack = (fd, hx, hy, hz, dx, dz) => { const A = fd.all, B2 = fd.m.instanceMatrix.array, R2 = fd.far * fd.far, R1 = fd.min * fd.min; let k = 0; for (let i = 0; i < fd.n; i++) { const o = i * 16, x = A[o + 12] - hx, z = A[o + 14] - hz, d2 = x * x + z * z + hy * hy; if (d2 > R2 || d2 < R1) continue; if (d2 > 200 && x * dx + z * dz < -0.12 * Math.sqrt(d2)) continue; for (let j = 0; j < 16; j++) B2[k + j] = A[o + j]; k += 16; } fd.m.count = k / 16; fd.m.visible = k > 0; fd.m.instanceMatrix.needsUpdate = true; };
     const gen = (o, p) => { o.position.set(p[0], p[1], p[2]); o.rotation.y = p[3] || 0; };
     inst(lampGeo(), propLocal, lampP, 'lamps', (o, p) => { o.position.set(p[0], 0.15, p[1]); o.rotation.y = p[2]; }, 175); inst(signalGeo(), propLocal, signalP, 'signals', (o, p) => { o.position.set(p[0], 0.15, p[1]); o.rotation.y = p[2]; }, 150);
     inst(benchGeo(), propLocal, benchP, 'benches', gen, 90); inst(binGeo(), propLocal, binP, 'bins', gen, 80); inst(hydrantGeo(), propLocal, hydP, 'hydrants', gen, 70); inst(bollardGeo(), propLocal, bolP, 'bollards', gen, 120);
@@ -199,7 +202,7 @@ export const LEVEL = {
       const pick = CARC[(i * 5 + (i / 8 | 0)) % CARC.length], [kind, color] = pick[0] === 'van' && i > 8 ? ['suv', 'silver'] : pick, c = makeParkedCar(U, kind, color); c.group.position.set(x, 0, z); c.group.rotation.y = yaw + R(-0.02, 0.02); root.add(c.group); c.home = { x, z, yaw: c.group.rotation.y }; c.thrown = false; c.hits = 0; c.still = 0; c.body = null; c.prev = new THREE.Vector3(); c.w = kind === 'van' ? 1.15 : 1.02; c.l = kind === 'van' ? 3.05 : 2.5; setBlob(i, x, 0.02, z, c.group.rotation.y, c.w * 1.12, c.l * 1.06);
       { const g0 = c.mesh.geometry; g0.computeBoundingBox(); const bb = g0.boundingBox, half = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5), center = bb.getCenter(new THREE.Vector3()); Object.assign(c.group.userData, { radius: c.radius, mass: c.mass, half, center, kind: 'car', empty: true }); c.w = half.x; c.l = half.z; }
       c.grab = { obj: c.group, mass: c.mass, radius: c.radius, kind: 'car', empty: true, name: 'Empty ' + (kind === 'suv' ? 'SUV' : kind),
-        onGrab() { c.lifted = true; setBlob(i, 0, -50, 0, 0, 0, 0); if (!flags.lifted) { flags.lifted = true; say('That one is empty, I checked. Throw it at the tower with the orange signs!', 'Odessa', 5); } },
+        onGrab() { c.lifted = true; c.mesh.visible = true; setBlob(i, 0, -50, 0, 0, 0, 0); if (!flags.lifted) { flags.lifted = true; say('That one is empty, I checked. Throw it at the tower with the orange signs!', 'Odessa', 5); } },
         onThrown(b) { c.thrown = true; c.lifted = true; c.still = 0; c.body = b && b.vel ? b : bodyOf(c); setBlob(i, 0, -50, 0, 0, 0, 0); },
         onImpact(speed, point) { crash(c, speed ?? 8, point); } };
       c.i = i; cars.push(c); grabbables.push(c.grab);
@@ -238,7 +241,7 @@ export const LEVEL = {
     const tramT = { name: 'Runaway tram', pos: new THREE.Vector3(), radius: 2.4, alive: true, hit(power, info = {}) { const k = info.kind || power; if (tram.state !== 'runaway') return; if (k === 'freeze' || k === 'slime') { tram.speed *= 0.72; toast('Slippery wheels, slower tram!'); } else if (k === 'impact') tram.speed *= 0.9; else toast('Do not blast it. Get in front and push back!'); } }; targets.push(tramT);
 
     /* ================================================================ people (made a few at a time so arrival never stalls) */
-    const people = [], CAST = [
+    const people = [], figures = [], CAST = [
       { seed: 11, age: 'adult', sex: 'f', outfit: 'business-casual', at: [12.6, 60], walk: [[12.6, 60], [12.6, 20]] }, { seed: 12, age: 'adult', sex: 'm', outfit: 'casual-shirt-chinos', at: [-12.4, 88], walk: [[-12.4, 88], [-12.4, 30]] },
       { seed: 23, age: 'elder', sex: 'f', outfit: 'sweater-slacks', at: [-38.2, 41.6], yaw: Math.PI / 2 + 0.4, sit: true, y: 0.17, role: 'park' }, { seed: 34, age: 'child', sex: 'm', outfit: 'school-kid', at: [-36.6, 45.2], yaw: 1.2, role: 'park' }, { seed: 35, age: 'adult', sex: 'f', outfit: 'casual-dress', at: [-35.8, 46.4], yaw: 1.4, role: 'park' },
       { seed: 41, age: 'adult', sex: 'm', outfit: 'business-casual', at: [41, -57], yaw: -Math.PI / 2, y: 0.9, role: 'bank' }, { seed: 45, age: 'adult', sex: 'f', outfit: 'business-casual', at: [41, -39.5], yaw: -Math.PI / 2, y: 0.9, role: 'bank' }, { seed: 52, age: 'elder', sex: 'm', outfit: 'casual-shirt-chinos', at: [27.5, -61], yaw: 1.0, y: 0.9, role: 'bank' },
@@ -246,7 +249,7 @@ export const LEVEL = {
       { seed: 73, age: 'adult', sex: 'm', outfit: 'construction', at: [-12.3, -128], yaw: Math.PI / 2 }, { seed: 78, age: 'adult', sex: 'f', outfit: 'athletic', at: [12.8, -88], walk: [[12.8, -88], [12.8, -14]] },
     ];
     let castI = 0;
-    const spawnPerson = () => { const c = CAST[castI++]; try { const h = makePerson(c); citify(h.material, U, { key: 'person', body: 'cEmis += diffuseColor.rgb * mix(vec3(.2,.17,.15), vec3(.42,.47,.56), .5 + .5 * cN.y) * mix(.75, 1.0, cAO); if (vCP.x > 17.8 && vCP.x < 56. && vCP.z > -69. && vCP.z < -31. && vCP.y < 12.) { cEmis += diffuseColor.rgb * vec3(.62,.45,.29) * (.6 + .4 * cN.y); }' }); h.group.position.set(c.at[0], c.y ?? 0.15, c.at[1]); h.group.rotation.y = c.yaw ?? 0; root.add(h.group); const p = { h, c, role: c.role || 'street', wp: 1, waveT: rngT(), flee: 0, i: people.length, world: new THREE.Vector3(), look: new THREE.Vector3() }; if (c.sit) h.setPose('sit'); if (p.role === 'roof') h.worry(true); people.push(p); } catch (e) { console.warn('person failed', e && e.message); } };
+    const spawnPerson = () => { const c = CAST[castI++]; try { const h = makePerson(c); citify(h.material, U, { key: 'person', body: 'cEmis += diffuseColor.rgb * mix(vec3(.2,.17,.15), vec3(.42,.47,.56), .5 + .5 * cN.y) * mix(.75, 1.0, cAO); if (vCP.x > 17.8 && vCP.x < 56. && vCP.z > -69. && vCP.z < -31. && vCP.y < 12.) { cEmis += diffuseColor.rgb * vec3(.62,.45,.29) * (.6 + .4 * cN.y); }' }); h.group.position.set(c.at[0], c.y ?? 0.15, c.at[1]); h.group.rotation.y = c.yaw ?? 0; root.add(h.group); const p = { h, c, role: c.role || 'street', wp: 1, waveT: rngT(), flee: 0, i: people.length, world: new THREE.Vector3(), look: new THREE.Vector3() }; if (c.sit) h.setPose('sit'); if (p.role === 'roof') h.worry(true); people.push(p); if (!h.group.userData.person) h.group.userData.person = true; figures.push(h.group); } catch (e) { console.warn('person failed', e && e.message); } };
     const rngT = () => 2 + rng() * 6, noop = () => {}; const walkNext = p => { const w = p.c.walk; if (!w || p.h.walking) return; p.wp = 1 - p.wp; V1.set(w[p.wp][0], 0, w[p.wp][1]); p.h.walkTo(V1, { speed: 1.1 + (p.i % 3) * 0.1 }).then(noop); };
     const cheer = () => { for (const p of people) if (p.h.cheer && !p.c.sit) p.h.cheer(5); };
     const danger = (pos) => { for (const p of people) { if (p.role !== 'street' || p.flee > 0) continue; const dx = p.h.group.position.x - pos.x, dz = p.h.group.position.z - pos.z; if (dx * dx + dz * dz > 32 * 32) continue; p.flee = 7; p.h.worry(true); p.h.stop(); const gz = p.h.group.position.z, side = p.h.group.position.x > 0 ? 12.6 : -12.4, away = dz >= 0 ? 1 : -1, lo = Math.floor(gz / 100) * 100 + 13, hi = lo + 74; V1.set(side, 0, Math.max(lo, Math.min(hi, gz + away * 24))); p.h.walkTo(V1, { hurry: true }).then(noop); } };
@@ -273,26 +276,29 @@ export const LEVEL = {
 
     /* ================================================================ per frame (no allocation) */
     let frame = 0, fT = 0, nearBank = false; bank.setNear(false); const tp = new THREE.Vector3(), td = new THREE.Vector3(), hl = new THREE.Vector3(), nrm = new THREE.Vector3(), q = new THREE.Quaternion(); void inv; void q;
-    const update = (dt, t, head) => {
+    const lastH = new THREE.Vector3(0, -999, 0); const update = (dt, t, head) => {
       if (!root.visible) return; if (dt > 0.1) dt = 0.1; frame++; fT += dt; U.uTime.value = fT; void t;
       if (head && head.isVector3) HEAD.copy(head); else if (ctx.camera && ctx.camera.getWorldPosition) ctx.camera.getWorldPosition(HEAD); hl.copy(HEAD).sub(offset);
       const nb = hl.x > -45 && hl.x < 62 && hl.z > -105 && hl.z < 5 && hl.y < 40; if (nb !== nearBank) { nearBank = nb; bank.setNear(nb); }
-      if ((frame & 7) === 0 && ctx.camera) { ctx.camera.getWorldDirection(td); const l = Math.hypot(td.x, td.z) || 1; for (let i = 0; i < fields.length; i++) pack(fields[i], hl.x, hl.y, hl.z, td.x / l, td.z / l); }
+      const jump = hl.distanceToSquared(lastH) > 100; if (jump || (frame & 7) === 0) lastH.copy(hl); // after a hop everything refreshes at once
+      if ((jump || (frame & 7) === 0) && ctx.camera) { ctx.camera.getWorldDirection(td); const l = Math.hypot(td.x, td.z) || 1; for (let i = 0; i < fields.length; i++) pack(fields[i], hl.x, hl.y, hl.z, td.x / l, td.z / l); }
       if (frame % 30 === 0) sync();
+      if (jump || (frame & 7) === 0) for (let i = 0; i < lods.length; i++) lods[i](hl, fT);
+      if (vault && vaultK < 1) { if (vaultGo || (frame & 7) === 0 && (vaultGo = Math.hypot(hl.x - 46, hl.z + 50) < 19 && hl.y < 12)) { if (!vaultK) sound('door', W3(45, 3, -50), 0.7); vaultK = Math.min(1, vaultK + dt / 3.4); vault.open(vaultK); if (vaultK > 0.55 && solids.includes(vaultSolid)) solids.splice(solids.indexOf(vaultSolid), 1); } }
       ownTower.update(dt); for (let i = 0; i < puff.length; i++) { const m = puff[i]; if (!m.visible) continue; m.userData.t += dt; const k = m.userData.t; m.material.uniforms.uT.value = 100 + k * 0.8; m.material.uniforms.uOn.value = Math.min(1, k * 5) * Math.max(0, 1 - k / 4.5); if (k > 4.5) m.visible = false; }
       if (tower.collapsed && towerSmoke.visible) { const u = towerSmoke.material.uniforms.uOn; u.value -= dt * 0.04; if (u.value <= 0) towerSmoke.visible = false; }
       for (let i = 0; i < fires.length; i++) { const f = fires[i]; if (f.alive && f.soak) { f.soak -= dt; f.mesh.material.uniforms.uOn.value = Math.max(0, f.soak / 1.6); if (f.soak <= 0) snuff(f); } } if (fireState.out && fireSmoke.visible) { const u = fireSmoke.material.uniforms.uOn; u.value -= dt * 0.12; if (u.value <= 0) fireSmoke.visible = false; }
       // tram
-      if (tram.state === 'runaway' && !tram.hidden) {
+      if (tram.state === 'runaway') {
         pathAt(tram.s, tp, td); const dx = hl.x - tp.x, dz = hl.z - tp.z, ahead = dx * td.x + dz * td.z, side = Math.abs(dx * td.z - dz * td.x), inFront = ahead > 6 && ahead < 19 && side < 3.4 && hl.y < 6; let push = 0;
         if (inFront) { push = 0.45; const st = ctx.hands && ctx.hands.state; if (st) for (let i = 0; i < 2; i++) if (st[i] && st[i].tracked && (st[i].open || st[i].fist)) push += 0.4; if (ctx.isDesk && ctx.isDesk()) push = 1; if (!tram.told) { tram.told = true; say('Stay in front and push! Your strength is slowing it down.', 'Odessa', 4); } }
         push = Math.max(push, tram.held); tram.held = Math.max(0, tram.held - dt * 0.4); if (push > 0) { tram.speed -= dt * 3.4 * push; if ((frame & 7) === 0) { const f = fx(); if (f && f.sparks) safe(() => f.sparks(V1.set(tp.x + offset.x, 0.1, tp.z + offset.z), DOWN, 4)); } } else tram.speed += (tram.cruise - tram.speed) * dt * 0.25; tram.s += tram.speed * dt; if (tram.speed < 0.35) tram.stop();
         if (inFront && ahead < 11 && ctx.rig && ctx.rig.position && ctx.getState && ctx.getState() === 'play') { const k = (11 - ahead); ctx.rig.position.x += td.x * k * Math.min(1, dt * 6); ctx.rig.position.z += td.z * k * Math.min(1, dt * 6); } // you are pushed gently along, never run over
       }
-      pathAt(tram.s + 4.1, V1, null); pathAt(tram.s - 4.1, V2, null); tramG.position.addVectors(V1, V2).multiplyScalar(0.5); tramG.position.y = 0.01 + (tram.speed > 1 ? Math.sin(fT * 9) * 0.006 : 0); tramG.rotation.y = Math.atan2(V1.x - V2.x, V1.z - V2.z); tramT.pos.set(tramG.position.x + offset.x, 1.6 + offset.y, tramG.position.z + offset.z); if (!tram.hidden) setBlob(BLOBS - 1, tramG.position.x, 0.02, tramG.position.z, tramG.rotation.y, 1.5, 8);
+      pathAt(tram.s + 4.1, V1, null); pathAt(tram.s - 4.1, V2, null); tramG.position.addVectors(V1, V2).multiplyScalar(0.5); tramG.position.y = 0.01 + (tram.speed > 1 ? Math.sin(fT * 9) * 0.006 : 0); tramG.rotation.y = Math.atan2(V1.x - V2.x, V1.z - V2.z); tramT.pos.set(tramG.position.x + offset.x, 1.6 + offset.y, tramG.position.z + offset.z); setBlob(BLOBS - 1, tramG.position.x, 0.02, tramG.position.z, tramG.rotation.y, 1.5, 8);
       // cars
       for (let i = 0; i < cars.length; i++) {
-        const c = cars[i], g = c.group.position; if (((frame + i) & 15) === 0) c.lod(g.distanceToSquared(hl)); if (!c.lifted) continue;
+        const c = cars[i], g = c.group.position; if (jump || ((frame + i) & 15) === 0) c.lod(g.distanceToSquared(hl)); if (!c.lifted) continue;
         if (c.group.parent !== root) { c.prev.set(0, -999, 0); continue; } // being held by the lift power
         if (!c.body && (frame & 7) === 0 && (c.body = bodyOf(c))) c.thrown = true; if (c.thrown) { V1.copy(g).add(offset); if (c.body && c.body.vel) safeThrow(V1, c.body.vel); V2.copy(g); if (pushOut(V2, 1.0, solids, nrm)) { if (!(towerTarget.alive && Math.abs(g.x - SITE.x) < 13.5 && Math.abs(g.z - SITE.z) < 13.5)) { g.copy(V2); bounce(c, nrm.x, nrm.z); } else if (!c.hitTower) { c.hitTower = true; const sp = c.body && c.body.vel ? c.body.vel.length() : 16; V3.copy(g).add(offset); towerTarget.hit('impact', { kind: 'impact', force: sp * c.mass, speed: sp, point: V3 }); crash(c, sp, V3); } }
           for (let k = 0; k < people.length; k++) { const p = people[k].h.group.position, ex = g.x - p.x, ez = g.z - p.z, d2 = ex * ex + ez * ez; if (d2 < 16 && Math.abs(g.y - p.y) < 4) { const d = Math.sqrt(d2) || 1; g.x += ex / d * (4 - d); g.z += ez / d * (4 - d); } }
@@ -314,13 +320,20 @@ export const LEVEL = {
     // keep the world in step with the mission list, whoever finished the job first
     const goalIs = id => { for (let i = 0; i < goals.length; i++) if (goals[i].id === id) return goals[i].done; return false; }; let moved = false;
     const sync = () => {
-      const run = ctx.missions && ctx.missions.run, id = run && run.def && run.def.id; tram.hidden = id === 'metro-tram'; tramG.visible = !tram.hidden; tramT.alive = tram.state === 'runaway' && !tram.hidden; tramGrab.alive = tramT.alive; blobTram();
+      const run = ctx.missions && ctx.missions.run, id = run && run.def && run.def.id; if (vault && (id === 'metro-robbery' || goalIs('robbery'))) vaultGo = true; tramT.alive = tram.state === 'runaway'; tramGrab.alive = tramT.alive;
       if (goalIs('fire') && !fireState.out) { fireState.out = true; for (let i = 0; i < fires.length; i++) { fires[i].alive = false; fires[i].mesh.visible = false; } }
       if (goalIs('tram') && tram.state === 'runaway') { tram.state = 'stopped'; tram.speed = 0; }
       if (goalIs('rooftop') && !moved) { moved = true; let k = 0; for (const p of people) if (p.role === 'roof') { p.h.group.position.set(12.2 + k * 0.9, 0.15, -108 - k * 1.3); p.h.group.rotation.y = -1.2; p.role = 'saved'; p.h.worry(false); p.h.cheer(6); k++; } }
     };
-    const blobTram = () => { if (tram.hidden) setBlob(BLOBS - 1, 0, -50, 0, 0, 0, 0); };
     const groundAt = (x, z, y) => { const a = x - offset.x, b = z - offset.z; if (a > BANK.x0 && a < BANK.x1 && b > BANK.z0 && b < BANK.z1) return offset.y + BANK.floor; if (y !== undefined) { const ly = y - offset.y; for (let i = 0; i < solids.length; i++) { const s = solids[i]; if (s[4] < 0.5 && a > s[0] && a < s[1] && b > s[2] && b < s[3] && ly > s[5] - 1.6) return offset.y + s[5] - 1.0; } } const gx = Math.abs(((a + 50) % 100 + 100) % 100 - 50), gz = Math.abs(((b + 50) % 100 + 100) % 100 - 50); return offset.y + (gx > 9 && gz > 9 ? 0.15 : 0); };
+    /* ================================================================ detailed models arrive a moment later and take over */
+    let vault = null, vaultK = 0, vaultGo = false, gone = false; const lods = [], vaultSolid = [45.4, 47, -52.4, -47.6, 0, 6.5];
+    const stopP = [[11, 0.15, 61, -Math.PI / 2], [-11, 0.15, -53, Math.PI / 2], [11, 0.15, 161, -Math.PI / 2], [-11, 0.15, -153, Math.PI / 2]], mailP = [[10.4, 0.15, 48.6, -Math.PI / 2], [-10.4, 0.15, -41, Math.PI / 2], [10.4, 0.15, -141, -Math.PI / 2], [-10.4, 0.15, 148.6, Math.PI / 2], [-89.6, 0.15, 48.6, -Math.PI / 2], [89.6, 0.15, -51.4, Math.PI / 2]];
+    disposers.push(() => { gone = true; });
+    dressCity({ U, root, cars, tramG, tramMesh, fields, inst, drop, lampP, signalP, benchP, binP, hydP, stopP, mailP, bank, disposers, lods, alive: () => !gone,
+      vault(v) { vault = v; if (vaultGo) { vaultK = 1; v.open(1); } else solids.push(vaultSolid); },
+      carReady(c, m) { c.upgrade(m); const u = c.group.userData; u.half = m.half.clone(); u.center = m.center.clone(); c.w = m.half.x; c.l = m.half.z; c.grab.name = 'Empty ' + ({ sedan: 'car', taxi: 'taxi', van: 'van', truck: 'truck' })[m.kind]; if (!c.lifted) setBlob(c.i, c.group.position.x, 0.02, c.group.position.z, c.group.rotation.y, c.w * 1.12, c.l * 1.06); } });
+
     sync(); update(0.016, 0, W3(0, 14, 128)); void G; void shadowAt; void boomT; void fxFlames;
 
     return {
@@ -329,7 +342,7 @@ export const LEVEL = {
       rescues: [W3(-46, 2.4, 60), W3(24, fireY + 2.4, -120), W3(-88, 4, -40)], secrets: [W3(53, 2.4, -52.5), W3(-50, 2.2, -128), W3(88, 6, 88)],
       facts: FACTS.slice(0, 3).map(f => f.text), lesson: 'Strength moves cars. Care decides where they land.',
       miniBoss: { center: W3(-1, 3, -80), name: 'The Safecracker', look: 'A towering robot built from stolen vault doors, with a drill arm and one round brass eye.' },
-      plaques: [], signPlaques: plaques, clues: clueHits, findClue, targets, grabbables, gazeTargets, spots, goals, zones, people, tram, tower: ownTower, cars, solids, safeThrow,
+      plaques: [], signPlaques: plaques, clues: clueHits, findClue, targets, grabbables, gazeTargets, spots, goals, zones, people: figures, tram, tower: ownTower, cars, solids, safeThrow,
       collide(pos, r = 1) { V1.copy(pos).sub(offset); if (!pushOut(V1, r, solids, nrm)) return false; pos.copy(V1).add(offset); return true; },
       dispose() { for (const o of offs) if (typeof o === 'function') o(); for (const p of people) p.h.dispose(); for (const d of disposers) d(); root.traverse(o => { if (o.isMesh) { o.geometry.dispose(); if (o.material && o.material.dispose) o.material.dispose(); } }); if (root.parent) root.parent.remove(root); },
     };

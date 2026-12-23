@@ -1,22 +1,25 @@
 # CouchCape
 
-> CouchCape is a free, seated, controller-free fantasy hero game that runs in the Meta Quest browser (WebXR) using hand tracking, gaze and a spoken guide. It also plays on a normal screen with mouse and keyboard. No install, no account, no ads, no analytics. Published by Eye To Ad Media, Denver, Colorado. Phone 1-800-481-8638.
+> CouchCape is a free, seated, controller-free superhero game that runs in a VR headset's web browser (WebXR) with hand tracking. It also plays on a normal screen with mouse and keyboard. No install, no account, no ads, no analytics. Published by Eye To Ad Media, Denver, Colorado. Phone 1-800-481-8638.
 
 Key facts:
-- Seven original heroes, a sky hub city (Aurelia) and four worlds: Shatterbelt, Lumen Grid, Mudlark Hollow, Paradox Gardens.
-- Seated play, resting-hand signs, hands-free gaze mode, comfort levels, reduce-effects option, four difficulty levels.
-- Nobody is hurt in the game; foes are sealed.
-- Multiplayer works only between tabs on the same device. Online play is not available.
+- Three ways to play: Full Body, Hand Hero and Pinch Toy.
+- 13 heroes: Rally, Chrona, Prisma, Verdant, Origa, Tinker Red, Starling, Z-Man, Gloop, Kindle, Frostbyte, Boing, Zipp.
+- 9 worlds. Open at the start: Aurelia, Big City, Open Ocean, Shatterbelt, Mudlark Hollow. Unlocked by play: High Peaks, Lumen Grid, Paradox Gardens, Low Orbit.
+- Seated play, hand moves taught by an in-game Hand School, hands-free gaze mode, gentle-hands and one-handed options, comfort levels, reduce effects, four difficulty levels, subtitles.
+- Recorded character voices.
+- Foes are robots and runaway machines that are switched off, frozen or sealed. No person is ever hurt.
+- Multiplayer works only on the same device. Online play is built but not switched on.
 - Settings and progress are saved only on the device.
 - Entertainment only; no health or therapy claims.
 
 ## Pages
 - [Play CouchCape](https://www.couchcape.com/): the game and short answers
-- [How to play](https://www.couchcape.com/how-to-play/): turn on hand tracking, open the game in the Quest browser, troubleshooting
-- [Heroes](https://www.couchcape.com/heroes/): the seven heroes and their powers
-- [Worlds](https://www.couchcape.com/worlds/): Aurelia, the four worlds, missions and creatures
+- [How to play](https://www.couchcape.com/how-to-play/): turn on hand tracking, open the game in your headset's browser, computer keys, troubleshooting
+- [Heroes](https://www.couchcape.com/heroes/): the 13 heroes and their powers
+- [Worlds](https://www.couchcape.com/worlds/): the nine worlds and what to do in them
 - [Accessibility](https://www.couchcape.com/accessibility/): features and known limits
 - [Family guide](https://www.couchcape.com/vr-games-for-seniors/): helping a parent or grandparent try seated VR
 - [Care communities](https://www.couchcape.com/care-communities/): entertainment for senior living, hospitals, libraries and schools, with an inquiry form
-- [Hand signs](https://www.couchcape.com/hand-signs/): every hand sign
+- [Hand signs](https://www.couchcape.com/hand-signs/): every hand move and what it does
 - [Terms](https://www.couchcape.com/terms/) and [Privacy](https://www.couchcape.com/privacy/)

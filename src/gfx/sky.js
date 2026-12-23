@@ -252,25 +252,25 @@ void main(){
 }
 
 const STAR_VS = `attribute vec3 aDir; attribute vec3 aCol; attribute float aMag;
-uniform vec2 uRes; uniform float uGain, uLimit;
-varying vec2 vLocal; varying float vHalf, vFlux; varying vec3 vCol;
+uniform vec2 uRes; uniform float uGain, uLimit, uSize;
+varying vec2 vLocal; varying float vHalf, vFlux, vSig; varying vec3 vCol;
 void main(){
   float flux = .5 * pow(10., -.4 * (aMag - 6.5)) * uGain;
   flux *= 1. - .62 * smoothstep(5.6, 7.4, aMag);            // faintest stars dimmer, so constellations read
   flux *= 1. - smoothstep(uLimit - 0.5, uLimit, aMag);      // magnitude limit (hazy / city skies)
-  float halfPx = 3.2 + 1.7 * sqrt(flux);
+  float halfPx = (3.2 + 1.7 * sqrt(flux)) * uSize; vSig = .9 * uSize;
   vec4 c = projectionMatrix * vec4(mat3(modelViewMatrix) * aDir * 100.0, 1.0);
   vLocal = position.xy * halfPx; vHalf = halfPx; vFlux = flux; vCol = aCol;
   if (c.w < 1e-3 || flux < 0.002) { gl_Position = vec4(2., 2., 2., 1.); return; }
   vec2 px = c.xy / c.w * .5 * uRes + position.xy * halfPx;
   gl_Position = vec4(px / (.5 * uRes), .99999, 1.);
 }`;
-const STAR_FS = `precision highp float; varying vec2 vLocal; varying float vHalf, vFlux; varying vec3 vCol;
+const STAR_FS = `precision highp float; varying vec2 vLocal; varying float vHalf, vFlux, vSig; varying vec3 vCol;
 void main(){
   float r = length(vLocal); float win = 1. - smoothstep(.55 * vHalf, vHalf, r); if (win <= 0.) discard;
-  const float sig = .9;
+  float sig = vSig;
   float core = vFlux / (6.2832 * sig * sig) * exp(-r * r / (2. * sig * sig));
-  float halo = .012 * vFlux * pow(1. + r * r / 4.84, -1.5);
+  float halo = .012 * vFlux * sig * sig * 1.23 * pow(1. + r * r / 4.84, -1.5);
   vec3 c = vCol * (core + halo) * win; c = 1. - exp(-c);
   gl_FragColor = vec4(c, 1.);
   #include <colorspace_fragment>
@@ -287,7 +287,7 @@ export function realStarSky(scene, opts = {}) {
   const group = new THREE.Group(); group.name = 'real-star-sky'; if (rotation) group.rotation.copy(rotation);
   scene.add(group);
   const res = new THREE.Vector2(1280, 800), tmp = new THREE.Vector2();
-  const shared = { uRes: { value: res }, uGain: { value: gain }, uLimit: { value: limit } };
+  const shared = { uRes: { value: res }, uGain: { value: gain }, uLimit: { value: limit }, uSize: { value: 1 } };
   const named = [];
   let mwRT = null, mats = [], geos = [];
   const updateRes = (r, s, cam) => { if (cam.viewport && cam.viewport.z > 0) res.set(cam.viewport.z, cam.viewport.w); else { r.getDrawingBufferSize(tmp); res.copy(tmp); } };
@@ -379,6 +379,7 @@ void main(){ vec3 e = textureCube(tMW, normalize(vD)).rgb; vec3 c = e * e * .5 *
     setVisible(b) { group.visible = b; },
     setGain(x) { shared.uGain.value = x; },
     setLimit(m) { shared.uLimit.value = m; },
+    setSize(k) { shared.uSize.value = k; }, // star dot size, 1 = normal
     // nearest named star within 2 degrees of a world-space direction (e.g. the gaze ray) -> facts for the narrator
     starInfoAt(dirWorld) {
       _v.copy(dirWorld).applyQuaternion(group.getWorldQuaternion(_q).invert()).normalize();

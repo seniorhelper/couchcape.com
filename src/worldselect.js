@@ -1,6 +1,7 @@
 // World select: a curved wall of painted world cards in front of the player.
 // Extension system: init(ctx) -> { name:'worldselect', open(), close(), isOpen(), gazeTargets, activate, update, onHero }
 import * as THREE from 'three';
+import { paintGlass } from './menu.js';
 import { bus } from './core.js';
 import { SFX } from './audio.js';
 
@@ -112,7 +113,7 @@ function wrap(g, text, x, y, maxW, lh) { let row = ''; for (const w of text.spli
 export function init(ctx) {
   const root = new THREE.Group(); root.visible = false; ctx.scene.add(root);
   const cards = [], gazeTargets = [];
-  let built = false, opened = false, autoT = -1, autoDone = false, hoverCard = null, age = 0;
+  let built = false, opened = false, auto = 'idle', autoT = 0, hoverCard = null, age = 0, resting = null, selfOpened = false; // auto: idle -> wait (hero picked) -> chooser (it was seen open) -> done
 
   const bend = (w, h, radius) => { // plane curved around a vertical axis
     const geo = new THREE.PlaneGeometry(w, h, 12, 1), p = geo.attributes.position;
@@ -139,10 +140,10 @@ export function init(ctx) {
       c.w = w; cards.push(c);
     });
     title = makeCard(1024, 128, 1.2, 0.15); place(title.mesh, 0, 0.82);
-    title.g.fillStyle = 'rgba(10,16,34,0.82)'; title.g.fillRect(0, 0, 1024, 128); title.g.fillStyle = '#ffffff'; title.g.textAlign = 'center'; title.g.font = '800 62px Inter, system-ui, sans-serif'; title.g.fillText('Where to, hero?', 512, 84); title.tex.needsUpdate = true;
+    paintGlass(title.g, 1024, 128, '#7cf4ff', { r: 48, pad: 8, glow: 8, line: 4, alpha: 0.88 }); title.g.fillStyle = '#ffffff'; title.g.textAlign = 'center'; title.g.font = '800 62px Inter, system-ui, sans-serif'; title.g.fillText('Where to, hero?', 512, 84); title.tex.needsUpdate = true;
     closeBtn = makeCard(512, 128, 0.44, 0.11); place(closeBtn.mesh, 0, -0.88);
     closeBtn.mesh.userData = { gazeable: true, dwell: true, dwellTime: 1.4, sys: 'worldselect', close: true };
-    const g = closeBtn.g; g.fillStyle = '#ffffff'; g.fillRect(0, 0, 512, 128); g.fillStyle = '#ff4f8b'; g.fillRect(0, 0, 512, 12); g.fillStyle = '#10213a'; g.textAlign = 'center'; g.font = '800 52px Inter, system-ui, sans-serif'; g.fillText('Stay here', 256, 84); closeBtn.tex.needsUpdate = true;
+    const g = closeBtn.g; paintGlass(g, 512, 128, '#ff7fa8', { r: 44, pad: 8, glow: 8, line: 5, alpha: 0.9, tint: 0.35 }); g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.font = '800 52px Inter, system-ui, sans-serif'; g.fillText('Stay here', 256, 84); closeBtn.tex.needsUpdate = true;
   }
   function state(w) {
     const p = ctx.sys.progress;
@@ -185,15 +186,21 @@ export function init(ctx) {
   function open() {
     const st = ctx.getState(); if (st === 'boot' || st === 'title' || st === 'select') return;
     if (!built) build();
-    autoDone = true; autoT = -1; hoverCard = null;
+    auto = 'done'; hoverCard = null;
     for (const c of cards) draw(c);
     ctx.camera.getWorldPosition(_p); ctx.camera.getWorldDirection(_f); _f.y = 0; if (_f.lengthSq() < 1e-4) _f.set(0, 0, -1); _f.normalize();
     root.position.copy(_p); root.rotation.set(0, Math.atan2(-_f.x, -_f.z), 0);
-    root.visible = true; opened = true; age = 0;
+    root.visible = true; opened = true; age = 0; resting = null; selfOpened = false;
     gazeTargets.length = 0; for (const c of cards) gazeTargets.push(c.mesh); gazeTargets.push(closeBtn.mesh);
     SFX.select(); bus.emit('panelOpen');
   }
   function close() { opened = false; root.visible = false; gazeTargets.length = 0; hoverCard = null; }
+  // any sign that you want to play instead: a power, a fist, flying off, a mission, or the menu
+  const off = () => { if (auto === 'wait' || auto === 'chooser') auto = 'done'; if (opened && age > 0.25) close(); };
+  for (const ev of ['cast', 'grabbed', 'thrown', 'punch', 'flick', 'fireball', 'quake', 'palmPower', 'sig', 'menu', 'exitHold', 'missionComplete']) bus.on(ev, off);
+  { const p = ctx.sys.powers; if (p && typeof p.cast === 'function') { const cast = p.cast; p.cast = function (...a) { off(); return cast.apply(this, a); }; } } // a pinch that hits no card is a power: put the wall away
+  const busyHands = () => { const h = ctx.hands, S = h && h.state; if (!S) return false; for (let i = 0; i < 2; i++) if (S[i] && S[i].tracked && S[i].fist) return true; return false; };
+  const onMission = () => { const m = ctx.missions; return !!(m && (m.run || m.pending)); };
   function go(id) {
     const w = WORLDS.find(x => x.id === id), s = state(w);
     if (s.lock) { bus.emit('toast', s.lock); ctx.say(s.lock, 'Odessa', 5); return; }
@@ -205,17 +212,24 @@ export function init(ctx) {
 
   return {
     name: 'worldselect', open, close, isOpen: () => opened, gazeTargets,
-    onHero() { if (!autoDone) autoT = 7; },
+    onHero() { if (auto === 'idle') { auto = 'wait'; autoT = 12; } },
     onState(s) { if (s === 'title' || s === 'select' || s === 'board') close(); },
     update(dt) {
-      if (autoT > 0) {
-        autoT -= dt;
-        if (autoT <= 0) {
-          if (ctx.getState() === 'play' && ctx.getWorld() === 'aurelia' && !ctx.way.open && !ctx.menus.group.visible) open();
-          else autoT = -1;
-        }
+      // opens by itself once per session, at the moment the play-style cards close, and never over a mission
+      if (auto === 'wait' || auto === 'chooser') {
+        const v = ctx.sys.views, up = !!(v && ((v.isOpen && v.isOpen()) || (v.arena && v.arena.open)));
+        if (onMission() || ctx.getWorld() !== 'aurelia') auto = 'done';
+        else if (up) auto = 'chooser';
+        else if (auto === 'chooser') { if (ctx.getState() === 'play' && !ctx.way.open && !ctx.menus.group.visible && !(ctx.sys.gestures?.school?.active)) { open(); selfOpened = opened; } else auto = 'done'; }
+        else if ((autoT -= dt) <= 0) auto = 'done';
       }
       if (!opened) return;
+      if (selfOpened) { // it appeared in front of your eyes: the card you happen to rest on must not whisk you away. Pinch picks it, or look away and back.
+        const h = ctx.gaze.hit, on = h && h.userData.sys === 'worldselect' ? h : null;
+        if (!resting) { if (on) { resting = on; on.userData.dwell = false; } else if (age > 1.5) selfOpened = false; }
+        else if (on !== resting) { resting.userData.dwell = true; selfOpened = false; } else resting.userData.dwell = false;
+      }
+      if (onMission() || (age > 1 && (busyHands() || (ctx.flight && ctx.flight.speed > 3)))) { close(); return; }
       age += dt;
       if (ctx.way.open) { close(); return; }
       const h = ctx.gaze.hit, c = h && h.userData.sys === 'worldselect' && h.userData.world ? cards.find(x => x.mesh === h) : null;

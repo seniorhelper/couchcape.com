@@ -7,9 +7,9 @@ export default function make(K) {
   const S = [0, 1, 2].map(() => ({ beam: null, hex: -1, on: false, heat: 0, lock: 0, pulse: 0, end: new V3(), from: new V3(), last: new V3(), mark: 0, chk: 0, block: 0 })); const hit = K.makeHit(), opt = { normal: null, hit: false }; let cool = 0;
   const color = () => (K.hero === 'zman' ? 0xff4a3a : K.hero === 'tinker' ? 0x7ff3ff : K.hex);
   function beam(s) { const c = color(); if (s.beam && s.hex === c) return s.beam; if (s.beam) s.beam.dispose(); s.beam = K.makeBeam(c, 0.035); s.hex = c; return s.beam; }
-  function aim(h, s, first, dt) { // snap toward a foe within 6 degrees, eased so the beam feels heavy
-    const t = K.pick(h.origin, h.dir, 0.9945, 120); _d.copy(h.dir); if (t) { K.mid(t, _a).sub(h.origin).normalize(); _d.copy(_a); }
-    K.trace(h.origin, _d, 120, 0.004, hit); if (first) s.end.copy(hit.point); else s.end.lerp(hit.point, Math.min(1, dt * 22)); s.from.copy(h.origin); return hit.target;
+  function aim(h, s, first, dt) { // snap toward a foe within 10 degrees (never one marked noAim), eased so the beam feels heavy
+    const t = K.pick(h.origin, h.dir, 0.985, 120); _d.copy(h.dir); if (t) { K.mid(t, _a).sub(h.origin).normalize(); _d.copy(_a); }
+    K.trace(h.origin, _d, 120, 0.02, hit); if (first) s.end.copy(hit.point); else s.end.lerp(hit.point, Math.min(1, dt * 22)); s.from.copy(h.origin); return hit.target;
   }
   return {
     id: 'laser', name: 'Beam Finger',

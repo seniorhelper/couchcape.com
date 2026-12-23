@@ -264,7 +264,7 @@ function pickHero(id) {
   say(LINES.picked(heroName(id)));
   state = 'play'; net.out.h = id; extCall('onHero', id);
   setTimeout(() => say(LINES.wayfinder), 6500);
-  setTimeout(() => bus.emit('toast', sys.gestures ? 'Tap your wrist for the menu. Hold one hand flat, palm down, to fly.' : 'Hands can rest: squeeze a fist to fly. Thumb + middle finger opens the map.'), 11000);
+  setTimeout(() => bus.emit('toast', 'Tap your wrist for the menu. Hold one hand flat, palm down, to fly.'), 11000);
   if (Object.keys(LEVELS).length) setTimeout(() => say(LINES.seams), 16000);
   refreshDestinations();
 }
@@ -483,7 +483,7 @@ net.avatar = id => buildHero(HERO_ORDER.includes(id) ? id : 'ribbon', { lod: 1 }
 
 // ---------- auto quality guard ----------
 let qTier = settings.perfMode ? 1 : 0, qAcc = 0, qN = 0, qCool = 6;
-function thin(root) { const keep = [1, 0.6, 0.35][qTier]; root.traverse(o => { if (o.isInstancedMesh) { if (o.userData.fullCount === undefined) o.userData.fullCount = o.count; o.count = Math.max(1, Math.floor(o.userData.fullCount * keep)); } }); }
+function thin(root) { const keep = [1, 0.6, 0.35][qTier]; root.traverse(o => { if (o.isInstancedMesh && !o.userData.matLocked) { if (o.userData.fullCount === undefined) o.userData.fullCount = o.count; o.count = Math.max(1, Math.floor(o.userData.fullCount * keep)); } }); }
 function applyQuality() { if (city && city.root) thin(city.root); for (const k in levelBuilt) if (levelBuilt[k].root) thin(levelBuilt[k].root); if (gfx && gfx.setShadowQuality) try { gfx.setShadowQuality(qTier >= 1 ? 'off' : 'auto'); } catch (e) {} }
 function qualityGuard(dt) {
   if (!renderer.xr.isPresenting || qTier >= 2) return;

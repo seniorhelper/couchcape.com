@@ -32,10 +32,12 @@ export function detailTex() {
 
 /** shared clock for every suit material: the views system (or the gauntlets) advances it once per frame */
 export const SUIT_TIME = { value: 0 };
+/** 0..1: how melted a slime suit is right now (Gloop's liquid body) */
+export const SUIT_MELT = { value: 0 };
 
-const VERT_HEAD = 'varying vec3 vBP; varying vec3 vBN;\nuniform float uSuitT;\n';
+const VERT_HEAD = 'varying vec3 vBP; varying vec3 vBN;\nuniform float uSuitT, uMelt;\n';
 const FRAG_HEAD = `varying vec3 vBP; varying vec3 vBN;
-uniform sampler2D uDet; uniform vec4 uSuit; uniform vec3 uRimC, uGlowC, uInnerC, uTrimC; uniform float uGlowK, uSuitT;
+uniform sampler2D uDet; uniform vec4 uSuit; uniform vec3 uRimC, uGlowC, uInnerC, uTrimC; uniform float uGlowK, uSuitT, uMelt;
 vec3 suitBump(vec3 N, float h) {
   vec3 sp = -vViewPosition, sx = dFdx(sp), sy = dFdy(sp);
   vec3 r1 = cross(sy, N), r2 = cross(N, sx); float det = dot(sx, r1) * faceDirectionS;
@@ -54,7 +56,7 @@ export function patchSuit(mat, o = {}) {
   const U = mat.userData.suit = {
     uDet: { value: detailTex() }, uSuit: { value: new THREE.Vector4(o.sel ?? 0, o.bump ?? 0.00022, o.wear ?? 0.4, 1) },
     uRimC: { value: new THREE.Color(o.rim ?? 0xbfe0ff).multiplyScalar(o.rimK ?? 0.12) }, uGlowC: { value: new THREE.Color(o.glow ?? 0x7cf4ff) },
-    uInnerC: { value: new THREE.Color(o.inner ?? 0x401020) }, uTrimC: { value: new THREE.Color(o.trim ?? 0xffd84d) }, uGlowK: { value: 1 }, uSuitT: SUIT_TIME
+    uInnerC: { value: new THREE.Color(o.inner ?? 0x401020) }, uTrimC: { value: new THREE.Color(o.trim ?? 0xffd84d) }, uGlowK: { value: 1 }, uSuitT: SUIT_TIME, uMelt: SUIT_MELT
   };
   mat.customProgramCacheKey = () => `suit3|${kind}|${fx}|${o.panels ? 1 : 0}`;
   mat.onBeforeCompile = (sh) => {
@@ -62,7 +64,7 @@ export function patchSuit(mat, o = {}) {
     let vs = sh.vertexShader, fs = sh.fragmentShader;
     vs = VERT_HEAD + (kind === 'cape' ? 'attribute vec3 aBind;\n' : '') + vs.replace('#include <begin_vertex>', `#include <begin_vertex>
       ${kind === 'cape' ? 'vBP = aBind; vBN = vec3(0.0, 0.0, 1.0);' : 'vBP = position; vBN = normal;'}
-      ${fx === 'slime' ? 'transformed += normal * (sin(position.z * 46.0 + uSuitT * 3.1) * 0.0016 + sin(position.x * 61.0 - uSuitT * 2.3 + position.y * 40.0) * 0.0012);' : ''}`);
+      ${fx === 'slime' ? 'transformed += normal * (sin(position.z * 46.0 + uSuitT * 3.1) * 0.0016 + sin(position.x * 61.0 - uSuitT * 2.3 + position.y * 40.0) * 0.0012) * (1.0 + 2.6 * uMelt);\n      { float dr = pow(0.5 + 0.5 * sin(position.x * 88.0 + position.z * 37.0), 3.0), fl = fract(uSuitT * 0.8 + sin(position.x * 40.0) * 0.5); transformed.y -= uMelt * (0.004 + 0.02 * dr * fl) * step(normal.y, 0.35); }' : ''}`);
     fs = fs.replace('#include <common>', '#include <common>\n#define faceDirectionS 1.0\n').replace('void main() {', FRAG_HEAD + 'void main() {');
     // selector: which micro surface this pixel is made of
     const sel = kind === 'atlas' ? 'texelRoughness.r' : 'uSuit.x';
@@ -104,8 +106,8 @@ export function patchSuit(mat, o = {}) {
         totalEmissiveRadiance += mix(vec3(1.0, 0.16, 0.01), vec3(1.0, 0.62, 0.16), cr * heat) * cr * heat * 1.9 * uGlowK; }` : ''}
       ${fx === 'slime' ? `{ vec2 bu = fract(vBP.zy * 52.0 + vec2(0.0, -uSuitT * 0.05)) - 0.5; float cellr = texture2D(uDet, floor(vBP.zy * 52.0) * 0.137).b;
         float bub = (1.0 - smoothstep(0.0, 0.03, abs(length(bu) - (cellr - 0.3) * 0.7))) * step(0.45, cellr);
-        float thick = 0.5 + 0.5 * texture2D(uDet, vBP.xz * 3.0 + uSuitT * 0.02).b; diffuseColor.rgb *= 0.62 + 0.55 * thick; diffuseColor.rgb += bub * 0.10;
-        totalEmissiveRadiance += diffuseColor.rgb * (0.05 + 0.28 * fr); roughnessFactor = 0.06; metalnessFactor = 0.0; diffuseColor.a = mix(0.72, 0.97, clamp(fr * 1.6 + 0.35 * (1.0 - thick), 0.0, 1.0)); }` : ''}
+        float thick = 0.5 + 0.5 * texture2D(uDet, vBP.xz * 3.0 + uSuitT * 0.02).b; diffuseColor.rgb *= 0.62 + 0.55 * thick; diffuseColor.rgb += bub * 0.10; diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.15 + vec3(0.03, 0.07, 0.0), uMelt);
+        totalEmissiveRadiance += diffuseColor.rgb * (0.05 + 0.28 * fr); roughnessFactor = 0.06; metalnessFactor = 0.0; diffuseColor.a = mix(0.72, 0.97, clamp(fr * 1.6 + 0.35 * (1.0 - thick), 0.0, 1.0)) * mix(1.0, 0.74, uMelt); }` : ''}
       totalEmissiveRadiance += uRimC * fr;
     }`);
     sh.vertexShader = vs; sh.fragmentShader = fs;

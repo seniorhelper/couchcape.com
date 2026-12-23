@@ -209,7 +209,7 @@ export class BoardGame {
       const col = colorOf(p.heroId);
       const base = new THREE.Mesh(baseGeo, new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.35, roughness: 0.4 })); base.position.y = 0.004; grp.add(base);
       let hero = null;
-      try { hero = this.buildHero ? this.buildHero(p.heroId) : null; } catch (e) { hero = null; }
+      try { hero = this.buildHero ? this.buildHero(p.heroId, { mini: true }) : null; } catch (e) { hero = null; }
       if (hero && hero.group) {
         const box = new THREE.Box3().setFromObject(hero.group), h = Math.max(0.5, Math.min(box.max.y - box.min.y, 2.4));
         hero.group.scale.setScalar(0.11 / h); hero.group.position.y = 0.008; grp.add(hero.group);

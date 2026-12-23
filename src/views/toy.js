@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { FX } from '../herohands.js';
 
+const r = () => (Math.random() - 0.5) * 0.09; // spark jitter
 const V = () => new THREE.Vector3(), _a = V(), _b = V(), _c = V(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), UP = new THREE.Vector3(0, 1, 0);
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const SNAP = 0.08, dz = (v, d, r) => (Math.abs(v) < d ? 0 : clamp((Math.abs(v) - d) / r) * Math.sign(v));
@@ -45,7 +46,7 @@ export class Toy {
     this.q.slerp(_q, 1 - Math.exp(-dt * 10)); this.fwd.set(0, 0, -1).applyQuaternion(this.q); _c.copy(this.vel).applyQuaternion(_q2.copy(this.q).invert()); m.root.position.copy(this.pos); m.root.quaternion.copy(this.q).multiply(_q2.setFromAxisAngle(UP, Math.PI));
     const sp = this.vel.length(); w.fly = fly; w.lean = lean; w.bank = bank + clamp(_c.x * 0.55, -0.7, 0.7); const kick = Math.sin(t * 6) * 0.1 * fly; w.legL = kick; w.legR = -kick; w.armL = w.armR = 0; m.update(dt, t, calm);
     // sparkles
-    const rate = (this.held >= 0 ? 10 + 60 * clamp(sp / 1.2) + 30 * this.throttle : 3) * (calm ? 0.35 : 1); this.acc += dt * rate; const c = this.color, bw = 0.12 + 0.05 * (fl.speed || 0); while (this.acc > 1) { this.acc--; const r = () => (Math.random() - 0.5) * 0.09, g = Math.random() < 0.35; this.fx.spawn(this.pos.x + r(), this.pos.y + r(), this.pos.z + r(), -this.fwd.x * bw + r() * 0.6, -this.fwd.y * bw + r() * 0.6 - 0.03, -this.fwd.z * bw + r() * 0.6, 0.5 + Math.random() * 0.5, 0.006 + Math.random() * 0.006, -0.008, g ? 1.4 : c.r * 1.1, g ? 1.25 : c.g * 1.1, g ? 0.8 : c.b * 1.1, 0, 1); }
+    const rate = (this.held >= 0 ? 10 + 60 * clamp(sp / 1.2) + 30 * this.throttle : 3) * (calm ? 0.35 : 1); this.acc += dt * rate; const c = this.color, bw = 0.12 + 0.05 * (fl.speed || 0); while (this.acc > 1) { this.acc--; const g = Math.random() < 0.35; this.fx.spawn(this.pos.x + r(), this.pos.y + r(), this.pos.z + r(), -this.fwd.x * bw + r() * 0.6, -this.fwd.y * bw + r() * 0.6 - 0.03, -this.fwd.z * bw + r() * 0.6, 0.5 + Math.random() * 0.5, 0.006 + Math.random() * 0.006, -0.008, g ? 1.4 : c.r * 1.1, g ? 1.25 : c.g * 1.1, g ? 0.8 : c.b * 1.1, 0, 1); }
     this.fx.update(dt); ctx.seat.localToWorld(this.world.copy(this.pos)); if (this.held >= 0 && (this.scan -= dt) <= 0) { this.scan = 0.12; this.meet(); }
   }
   /** small things the figure touches: glims come home, little robots get bonked */
