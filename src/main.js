@@ -1,4 +1,4 @@
-// CouchCape v0.5 — seated, controller-free hero adventure for Meta Quest 3.
+// CouchCape v1.0 — seated, controller-free hero adventure for VR headsets and screens.
 // Aurelia (hub city + Ever-Glass) · Seam worlds (levels with zones, secrets, mini-bosses) · Skyboard (co-op board game)
 import * as THREE from 'three';
 import { bus, settings, saveSettings } from './core.js';
@@ -20,7 +20,7 @@ import { Menus } from './menu.js';
 import { loadLevels, WorldRun, MiniBoss, LEVEL_IDS, loadMiniBossArt, makeBeacon } from './worlds.js';
 import { Missions } from './missions.js'; // missions
 
-// ---------- renderer (Quest-tuned) ----------
+// ---------- renderer (tuned for standalone VR headsets) ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
@@ -66,6 +66,26 @@ let LEVELS = {}, levelBuilt = {}, run = null, activeWorld = 'aurelia', page = 'a
 const cleared = new Set(); let beacon = new THREE.Vector3();
 const DEST = {};
 const kind = []; // kind acts this session — shown in the family recap at the end
+
+// ---------- extension systems (fx, gestures, views, powers, progress, unlocks, world select, voice, online) ----------
+// Each module exports init(ctx) -> { name, update?, always?, targets?, gazeTargets?, activate?, onState?, onWorld?, onHero? }. Missing modules are skipped.
+const ext = [], sys = {};
+const EXT_MODULES = ['./fx/index.js', './gestures.js', './views/index.js', './powers/index.js', './progress.js', './unlocks.js', './worldselect.js', './vo.js', './netonline.js'];
+let flightInputFn = null, lastState = 'boot', ending = false;
+const ctx = { THREE, scene, camera, rig, seat, renderer, bus, settings, saveSettings, hands, flight, gaze, hud, way, menus, powers, heart, raids, boss, glims, choice, net, music, SFX, say, DEST, sys, kind, buildHero, HERO_ORDER, levelBuilt,
+  get progress() { return progress; }, saveProgress: () => saveProgress(), get LEVELS() { return LEVELS; }, get missions() { return missions; }, get lineup() { return lineup; }, get city() { return city; }, get gfx() { return gfx; }, get avatar() { return avatar; }, get run() { return run; },
+  hop: d => hop(d), pickHero: id => pickHero(id), refreshDestinations: () => refreshDestinations(), startBoard: () => startBoard(),
+  getState: () => state, getWorld: () => activeWorld, getHero: () => heroId, getBuilt: () => levelBuilt[activeWorld] || null, headPos: () => headPos(), isDesk: () => desk, isPaused: () => paused, qTier: () => qTier, targets: () => powerList,
+  setFlightInput: fn => { flightInputFn = fn; } };
+async function loadExt() {
+  const mods = await Promise.all(EXT_MODULES.map(m => import(m).catch(e => { console.warn('ext missing', m, e && e.message); return null; })));
+  for (let i = 0; i < mods.length; i++) {
+    const mod = mods[i]; if (!mod || !mod.init) continue;
+    try { const x = await mod.init(ctx); if (x) { if (x.name) sys[x.name] = x; ext.push(x); } } catch (e) { console.warn('ext init failed', EXT_MODULES[i], e); }
+  }
+}
+function extCall(fn, a, b) { for (const x of ext) if (x[fn]) { try { x[fn](a, b); } catch (e) { console.warn('ext ' + fn + ' failed', x.name, e); } } }
+function worldLock(id) { const p = sys.progress; if (p && p.lockReason) { try { return p.lockReason(id) || null; } catch (e) {} } return null; }
 
 // ---------- progress (local only) ----------
 const PKEY = 'couchcape.progress.v1';
@@ -113,6 +133,7 @@ async function boot() {
   if (qTier) applyQuality();
   setActiveWorld('aurelia');
   try { missions = new Missions({ scene, camera, seat, rig, gaze, heart, say, progress, flight, way, raids, DEST, LEVELS, levels: levelBuilt, hop, getState: () => state, getWorld: () => activeWorld, getRun: () => run }); } catch (e) { console.warn('missions failed', e); } // missions
+  await loadExt(); extCall('onWorld', activeWorld); refreshDestinations();
   state = 'title';
   document.getElementById('enterXR').dataset.ready = '1'; checkXR();
 }
@@ -129,7 +150,7 @@ function fallbackCity() {
 function ensureLevel(id) {
   if (levelBuilt[id]) return levelBuilt[id];
   const L = LEVELS[id], d = DEST['world:' + id];
-  const built = L.build(scene, d.offset.clone());
+  const built = L.build(scene, d.offset.clone(), ctx);
   if (gfx && gfx.applyMaterials && built.root) { try { gfx.applyMaterials(built.root); } catch (e) { console.warn('applyMaterials failed', id, e); } }
   if (qTier && built.root) thin(built.root);
   d.pos = built.arrival.pos.clone(); d.look = built.arrival.look.clone();
@@ -137,14 +158,15 @@ function ensureLevel(id) {
 }
 function setActiveWorld(id) {
   activeWorld = id;
-  { const d = DEST['world:' + id]; flight.cx = d && d.offset ? d.offset.x : 0; flight.cz = d && d.offset ? d.offset.z : 0; flight.bounds = id === 'aurelia' ? 1500 : 650; flight.minY = id === 'paradox' ? -30 : 2; flight.maxY = id === 'aurelia' ? 620 : 320; }
+  { const d = DEST['world:' + id], fl = (LEVELS[id] && LEVELS[id].flight) || {}; flight.cx = d && d.offset ? d.offset.x : 0; flight.cz = d && d.offset ? d.offset.z : 0; flight.bounds = fl.bounds ?? (id === 'aurelia' ? 1500 : 650); flight.minY = fl.minY ?? (id === 'paradox' ? -30 : 2); flight.maxY = fl.maxY ?? (id === 'aurelia' ? 620 : 320); }
   if (city && city.root) city.root.visible = id === 'aurelia';
   for (const k in levelBuilt) if (levelBuilt[k].root) levelBuilt[k].root.visible = k === id;
   if (gfx && gfx.setPreset) {
     const sky = id === 'aurelia' ? 'aurelia-day' : (LEVELS[id] && LEVELS[id].sky) || 'dusk';
     const map = { 'real-stars': 'space', 'neon-night': 'neon', 'dusk': id === 'paradox' ? 'paradox' : (id === 'mudlark' ? 'clay-studio' : 'dusk'), 'day': 'aurelia-day', 'aurelia-day': 'aurelia-day' };
-    try { gfx.setPreset(map[sky] || sky, { world: id }); } catch (e) {}
+    try { gfx.setPreset((LEVELS[id] && LEVELS[id].preset) || map[sky] || sky, { world: id }); } catch (e) {}
   }
+  extCall('onWorld', id);
 }
 function refreshDestinations() {
   DEST.boss.locked = cleared.size < 3;
@@ -152,7 +174,7 @@ function refreshDestinations() {
   if (page === 'aurelia') {
     list = ['plaza', 'bloom', 'clockwork', 'prism', 'skyharbor', 'boss'].filter(k => DEST[k]).map(k => { const d = DEST[k]; return { ...d, sub: k !== 'boss' && k !== 'plaza' && cleared.has(k) ? 'Cleared ✓' : d.sub }; });
   } else {
-    list = LEVEL_IDS.map(id => DEST['world:' + id]).filter(Boolean).map(d => ({ ...d, sub: progress.worlds.includes(d.world) ? 'Restored ✓' : d.sub }));
+    list = LEVEL_IDS.map(id => DEST['world:' + id]).filter(Boolean).map(d => { const why = worldLock(d.world); return { ...d, sub: why ? 'Locked' : progress.worlds.includes(d.world) ? 'Restored ✓' : d.sub, locked: !!why, lockMsg: why }; });
     if (!list.length) list = [{ id: 'none', name: 'Coming soon', sub: 'Seams sealed', color: '#cccccc', locked: true }];
   }
   way.setDestinations(list);
@@ -165,10 +187,12 @@ function refreshDestinations() {
     { action: 'players', label: 'Players', color: '#ff7fb8' },
     { action: 'pause', label: 'Pause', color: '#8cff6a' }
   ];
+  if (sys.views && sys.views.choose) acts.splice(1, 0, { action: 'mode', label: 'Play Style', color: '#5ad1ff' });
   way.setActions(acts);
 }
 function hop(dest) {
   if (dest.world && dest.world !== 'aurelia' && window.VRPass && !VRPass.ok(dest.world)) { VRPass.ask(t => bus.emit('toast', t), renderer.xr.getSession()); return; }
+  if (dest.world && dest.world !== 'aurelia') { const why = worldLock(dest.world); if (why) { bus.emit('toast', why); return; } }
   if (dest.world && dest.world !== 'aurelia' && !dest.keepWorld) { ensureLevel(dest.world); dest = DEST['world:' + dest.world]; }
   way.go(dest);
 }
@@ -182,9 +206,10 @@ function activate(fromHand) {
   const h = gaze.hit;
   if (h && h.userData.menuAct) { menus.activate(h); return; }
   if (h && h.userData.action) { doAction(h.userData.action); return; }
-  if (h && h.userData.wayButton) { if (!h.userData.dest.locked) hop(h.userData.dest); else bus.emit('toast', 'Clear 3 districts to unlock'); return; }
+  if (h && h.userData.wayButton) { if (!h.userData.dest.locked) hop(h.userData.dest); else bus.emit('toast', h.userData.dest.lockMsg || 'Clear 3 districts to unlock'); return; }
   if (h && h.userData.choice !== undefined) { const cb = choice.cb; choice.hide(); if (cb) { cb(h.userData.choice); return; } boss.reflectionChosen(h.userData.choice === 'humble'); if (h.userData.choice === 'humble') kind.push('Told the truth to your own reflection'); else say('That\'s the glass talking. Look again — honestly.'); return; }
   if (h && h.userData.heroId && state === 'select') { pickHero(h.userData.heroId); return; }
+  for (const x of ext) if (x.activate) { try { if (x.activate(h, fromHand)) return; } catch (e) { console.warn('ext activate failed', x.name, e); } } // a system claims only its own hits (userData.sys === its name)
   if (h && h.userData.glimmer) { if (glims.rescue(h)) heart.addShard(); return; }
   if (h && h.userData.portal) { SFX.select(); hop(DEST['world:' + h.userData.portal]); return; }
   if (h && h.userData.beacon && run) { run.useBeacon(); return; }
@@ -194,11 +219,15 @@ function activate(fromHand) {
   if (state !== 'play') return;
   if (fromHand !== undefined && hands.hands[fromHand].joints['index-finger-tip']) hands.hands[fromHand].joints['index-finger-tip'].getWorldPosition(_o);
   else { camera.getWorldPosition(_o); _o.y -= 0.15; }
-  gaze.dir(_d); if (powers.cast(_o, _d)) hands.cast(fromHand, _d); if (avatar.hero && avatar.hero.cast) avatar.hero.cast();
+  gaze.dir(_d);
+  if (sys.powers && sys.powers.cast) { try { if (sys.powers.cast(fromHand, _o, _d)) return; } catch (e) { console.warn('powers.cast failed', e); } }
+  if (powers.cast(_o, _d)) hands.cast(fromHand, _d); if (avatar.hero && avatar.hero.cast) avatar.hero.cast();
 }
 function doAction(a) {
   SFX.select();
+  if (a === 'page' && sys.worldselect && sys.worldselect.open) { way.hide(); sys.worldselect.open(); return; }
   if (a === 'page') { page = page === 'aurelia' ? 'seams' : 'aurelia'; refreshDestinations(); way.show(); return; }
+  if (a === 'mode') { way.hide(); if (sys.views && sys.views.choose) sys.views.choose(); return; }
   way.hide();
   if (a === 'signs') menus.open('signs');
   else if (a === 'settings') menus.open('settings');
@@ -211,6 +240,18 @@ bus.on('pinch', ({ i }) => { if (!way.open || gaze.hit) activate(i); });
 bus.on('select', () => activate());
 bus.on('pinchMid', () => { if (state === 'play' || state === 'board' || state === 'won') way.toggle(); });
 bus.on('pinchRing', () => { if (state === 'play' || state === 'won') cycleView(); });
+// universal gestures (gestures.js): wrist tap = menu in EVERY state, palms on chest = exit (with a confirm card)
+bus.on('menu', () => {
+  if (state === 'boot' || state === 'title') return;
+  if (menus.group.visible) { menus.close(); return; }
+  if (sys.worldselect && sys.worldselect.isOpen && sys.worldselect.isOpen()) { sys.worldselect.close(); return; }
+  if (state === 'play' || state === 'board' || state === 'won') way.toggle(); else menus.open('pause');
+});
+bus.on('exitHold', () => {
+  if (state === 'boot' || state === 'title' || choice.group.visible) return;
+  menus.close(); way.hide(); SFX.select(); bus.emit('panelOpen');
+  choice.show([{ label: 'Exit game', value: 'exit', color: '#ff4f8b' }, { label: 'Keep playing', value: 'stay', color: '#8cff6a' }], v => { if (v === 'exit') bus.emit('exitGame'); });
+});
 bus.on('palmLook', () => { if (state === 'play' || state === 'board' || state === 'won') way.toggle(); });
 
 function pickHero(id) {
@@ -218,9 +259,9 @@ function pickHero(id) {
   heroId = id; powers.setHero(id); lineup.choose(id); SFX.container(); setAvatar(id);
   hands.setHero(id); // hero gauntlets (herohands.js)
   say(LINES.picked(heroName(id)));
-  state = 'play'; net.out.h = id;
+  state = 'play'; net.out.h = id; extCall('onHero', id);
   setTimeout(() => say(LINES.wayfinder), 6500);
-  setTimeout(() => bus.emit('toast', 'Hands can rest: squeeze a fist to fly. Thumb + middle finger opens the map.'), 11000);
+  setTimeout(() => bus.emit('toast', sys.gestures ? 'Tap your wrist for the menu. Both hands forward to fly, or rest a fist on the armrest.' : 'Hands can rest: squeeze a fist to fly. Thumb + middle finger opens the map.'), 11000);
   if (Object.keys(LEVELS).length) setTimeout(() => say(LINES.seams), 16000);
   refreshDestinations();
 }
@@ -310,7 +351,7 @@ bus.on('musicVol', v => music.setVolume(v));
 bus.on('heightOffset', v => { seat.position.y = v; });
 bus.on('perfMode', on => { if (on && qTier === 0) { qTier = 1; applyQuality(); } else if (!on && qTier > 0) bus.emit('toast', 'Full scenery returns next time you start the game'); });
 bus.on('recenter', () => { _e.setFromQuaternion(camera.quaternion, 'YXZ'); flight.yawBias = _e.y; bus.emit('toast', 'View recentered'); });
-bus.on('exitGame', () => { menus.close(); const s = renderer.xr.getSession(); if (s) s.end(); else { $('intro').hidden = false; state = 'title'; } });
+bus.on('exitGame', () => { menus.close(); const s = renderer.xr.getSession(); if (s) { if (ending) return; ending = true; try { s.end().catch(() => {}); } catch (e) {} } else { $('intro').hidden = false; state = 'title'; } });
 const _e = new THREE.Euler();
 
 // ---------- your hero's body + camera views (chase / over-the-shoulder / first-person) ----------
@@ -318,9 +359,10 @@ const VIEWS = ['chase', 'shoulder', 'first'], VIEW_NAMES = { chase: 'Chase view'
 const avatar = { holder: new THREE.Group(), tilt: new THREE.Group(), hero: null, view: VIEWS.includes(settings.view) ? settings.view : 'chase', snap: true };
 avatar.holder.add(avatar.tilt); avatar.holder.visible = false; rig.add(avatar.holder);
 const _av = new THREE.Vector3();
-function setAvatar(id) { if (avatar.hero) avatar.tilt.remove(avatar.hero.group); avatar.hero = buildHero(id); avatar.hero.group.position.set(0, -0.95, 0); avatar.tilt.add(avatar.hero.group); avatar.snap = true; }
-function cycleView() { avatar.view = VIEWS[(VIEWS.indexOf(avatar.view) + 1) % VIEWS.length]; settings.view = avatar.view; saveSettings(); avatar.snap = true; SFX.select(); bus.emit('toast', VIEW_NAMES[avatar.view]); }
+function setAvatar(id) { if (sys.views && sys.views.ownsAvatar) return; if (avatar.hero) avatar.tilt.remove(avatar.hero.group); avatar.hero = buildHero(id); avatar.hero.group.position.set(0, -0.95, 0); avatar.tilt.add(avatar.hero.group); avatar.snap = true; }
+function cycleView() { if (sys.views && sys.views.cycle) { sys.views.cycle(); return; } avatar.view = VIEWS[(VIEWS.indexOf(avatar.view) + 1) % VIEWS.length]; settings.view = avatar.view; saveSettings(); avatar.snap = true; SFX.select(); bus.emit('toast', VIEW_NAMES[avatar.view]); }
 function updateAvatar(dt, t) {
+  if (sys.views && sys.views.ownsAvatar) { avatar.holder.visible = false; return; }
   const show = !!avatar.hero && avatar.view !== 'first' && (state === 'play' || state === 'won') && !way.open && !menus.group.visible;
   avatar.holder.visible = show; if (!show) { avatar.snap = true; return; }
   const sh = avatar.view === 'shoulder', dist = sh ? 2.1 : 4.2, drop = sh ? 0.7 : 1.25, side = sh ? 0.75 : 0;
@@ -389,7 +431,9 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyV') cycleView();
   if (e.code === 'KeyB') startBoard();
   if (e.code === 'Escape') menus.open('pause');
-  if (/^Digit[1-7]$/.test(e.code) && state === 'select') pickHero(HERO_ORDER[+e.code.slice(5) - 1]);
+  if (e.code === 'KeyM') bus.emit('menu');
+  if (e.code === 'KeyX') bus.emit('exitHold');
+  if (/^Digit[1-9]$/.test(e.code) && state === 'select' && HERO_ORDER[+e.code.slice(5) - 1]) pickHero(HERO_ORDER[+e.code.slice(5) - 1]);
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('mousemove', e => { if (document.pointerLockElement !== renderer.domElement) return; yaw -= e.movementX * 0.0025; pitch = THREE.MathUtils.clamp(pitch - e.movementY * 0.0025, -1.2, 1.2); camera.rotation.set(pitch, yaw, 0, 'YXZ'); });
@@ -421,7 +465,8 @@ xrBtn.onclick = async () => {
   catch (e) { console.warn('VR start failed', e); xrBtn.textContent = 'VR could not start. Tap to try again'; return; }
   // Focus loss (system menu, guardian, etc.): stop input + simulation, keep rendering; show Pause on return.
   session.addEventListener('visibilitychange', () => { const was = paused; paused = session.visibilityState !== 'visible'; if (was && !paused && state !== 'title') menus.open('pause'); });
-  session.addEventListener('end', () => { $('intro').hidden = false; state = 'title'; menus.close(); });
+  session.addEventListener('end', () => { ending = false; $('intro').hidden = false; state = 'title'; menus.close(); choice.hide(); });
+  ending = false;
   const ref = renderer.xr.getReferenceSpace(); if (ref && ref.addEventListener) ref.addEventListener('reset', () => { flight.yawBias = 0; }); // system recenter
   begin(); net.join('aurelia');
 };
@@ -448,6 +493,7 @@ const clock = new THREE.Clock(); let time = 0, autoT = 0, restT = 0;
 const gazeList = [], powerList = [];
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05); time += dt;
+  if (state !== lastState) { lastState = state; extCall('onState', state); }
   if (city && activeWorld === 'aurelia') city.update(dt, time);
   if (lineup) { lineup.group.visible = (state === 'select' || state === 'title' || state === 'boot') && activeWorld === 'aurelia'; if (lineup.group.visible) lineup.update(dt, time); if (gfx && gfx.setHeroStageVisible) gfx.setHeroStageVisible(lineup.group.visible); }
   qualityGuard(dt);
@@ -456,12 +502,12 @@ renderer.setAnimationLoop(() => {
   if (gfx && gfx.update) gfx.update(dt, time, camera);
   if (activeWorld === 'aurelia') for (const g of portals) g.update(time);
   if (state === 'boot' || state === 'title') { renderer.render(scene, camera); return; }
-  hands.flatOn = desk && avatar.view === 'first' && (state === 'play' || state === 'won') && !paused && !menus.group.visible && !way.open; // first-person hero arms on a screen
+  hands.flatOn = desk && (sys.views && sys.views.ownsAvatar ? !!sys.views.flatArms : avatar.view === 'first') && (state === 'play' || state === 'won') && !paused && !menus.group.visible && !way.open; // first-person hero arms on a screen
   if (!paused && !menus.group.visible) {
     _lf.set(0, 0, -1).applyQuaternion(camera.quaternion);
     hands.update(camera.position, _lf, dt, powers, flight);
     const flying = (state === 'play' || state === 'won') && !way.open;
-    flight.input = flying ? Math.max(hands.thrust(), keys.KeyW ? 1 : 0) : 0;
+    flight.input = flying ? Math.max(flightInputFn ? flightInputFn(hands.thrust()) : hands.thrust(), keys.KeyW ? 1 : 0) : 0;
     if (keys.KeyS) flight.input = 0;
     flight.boost = flying && (hands.boost() || !!keys.ShiftLeft);
     flight.update(dt);
@@ -472,6 +518,8 @@ renderer.setAnimationLoop(() => {
     if (boss.active) for (const t of boss.targets) powerList.push(t);
     if (miniBoss && miniBoss.active) for (const t of miniBoss.targets) powerList.push(t);
     if (missions) for (const t of missions.powerTargets) powerList.push(t); // missions
+    { const b = levelBuilt[activeWorld]; if (b && b.targets) for (const t of b.targets) powerList.push(t); }
+    for (const x of ext) if (x.targets) for (const t of x.targets) powerList.push(t);
     powers.targets = powerList;
     powers.update(dt);
     if (state === 'play' && (settings.handsFree || (!desk && !hands.anyTracked()))) {
@@ -483,11 +531,13 @@ renderer.setAnimationLoop(() => {
     if (miniBoss) miniBoss.update(dt, time, _hp);
     if (run) run.update(dt, time, _hp);
     if (missions) missions.update(dt, time, _hp, _d); // missions
+    for (const x of ext) if (x.update) { try { x.update(dt, time); } catch (e) { if (!x._warned) { x._warned = 1; console.warn('ext update failed', x.name, e); } } }
     if (state === 'board' && board) board.update(dt, time);
     glims.update(dt, _hp);
     heart.update(dt);
     net.update(dt, _hp, _hq);
   } else { hands.update(camera.position, _lf.set(0, 0, -1).applyQuaternion(camera.quaternion), dt, powers, flight); }
+  for (const x of ext) if (x.always) { try { x.always(dt, time); } catch (e) { if (!x._warnedA) { x._warnedA = 1; console.warn('ext always failed', x.name, e); } } } // gestures etc: run in every state, paused or not
   // gaze targets: UI first, then world interactables
   gazeList.length = 0;
   if (menus.group.visible) for (const m of menus.gazeTargets) gazeList.push(m);
@@ -497,6 +547,8 @@ renderer.setAnimationLoop(() => {
     if (state === 'select' && lineup) for (const m of lineup.hitTargets) gazeList.push(m);
     if (state === 'play') { if (activeWorld === 'aurelia') for (const m of portals) gazeList.push(m); for (const m of glims.targets) gazeList.push(m); if (run) for (const m of run.gazeTargets) gazeList.push(m); }
     if (state === 'play' && missions) for (const m of missions.gazeTargets) gazeList.push(m); // missions
+    if (state === 'play') { const b = levelBuilt[activeWorld]; if (b && b.gazeTargets) for (const m of b.gazeTargets) gazeList.push(m); }
+    for (const x of ext) { let g = x.gazeTargets; if (typeof g === 'function') { try { g = g(); } catch (e) { g = null; } } if (g) for (const m of g) gazeList.push(m); }
     if (state === 'board' && board) for (const m of board.gazeTargets) gazeList.push(m);
   }
   gaze.targets = gazeList;
@@ -509,15 +561,15 @@ renderer.setAnimationLoop(() => {
 
 // QA hooks (only with ?qa) — automated tests drive the full game loop.
 if (['localhost', '127.0.0.1'].includes(location.hostname) && location.search.includes('qa')) {
-  window.__cc = { way, DEST, raids, boss, powers, heart, glims, choice, cleared, pickHero, activate, rig, camera, gaze, menus, hop, doAction, progress, startBoard,
+  window.__cc = { ctx, ext, sys, bus, hands, flight, way, DEST, raids, boss, powers, heart, glims, choice, cleared, pickHero, activate, rig, camera, gaze, menus, hop, doAction, progress, startBoard,
     get run() { return run; }, get miniBoss() { return miniBoss; }, get board() { return board; }, get state() { return state; }, get LEVELS() { return LEVELS; } };
   window.__ccInfo = () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, tex: renderer.info.memory.textures });
 }
 
-// offline app shell (PWA / Horizon Store packaging)
+// offline app shell (PWA / store packaging)
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});
 
 boot().then(() => { $('enterDesk').disabled = false; $('enterDesk').textContent = 'Play on this screen';
-    // Horizon Store PWA: launch straight into VR (Meta guidance: gate on getDigitalGoodsService)
-    if ('getDigitalGoodsService' in window && navigator.xr) navigator.xr.isSessionSupported('immersive-vr').then(ok => { if (ok) xrBtn.click(); }).catch(() => {}); })
+    // Store PWA: launch straight into VR, but only when the browser says a real user gesture is active (a scripted click is refused)
+    if ('getDigitalGoodsService' in window && navigator.xr && navigator.userActivation && navigator.userActivation.isActive) navigator.xr.isSessionSupported('immersive-vr').then(ok => { if (ok) xrBtn.click(); }).catch(() => {}); })
   .catch(e => { console.error('boot failed', e); $('enterDesk').textContent = 'Load error — refresh'; });
