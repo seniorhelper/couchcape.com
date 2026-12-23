@@ -3,9 +3,11 @@
 // with three material groups (under-glove, armor, glow). Every power effect (palm charge, cast burst,
 // pinch spark, flight wake) shares one instanced billboard batch. Both hands + effects = 7 draw calls.
 // The same meshes become first-person arms when playing on a screen. Zero allocations per frame.
+// Bone 25 is the FOREARM: the bracer follows the elbow-to-wrist line (written by views/body.js) while the glove follows the wrist.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { settings } from './core.js';
+import { patchSuit, SKIN_FX, SUIT_TIME } from './views/suitmat.js';
 
 export const JOINT_NAMES = ['wrist', 'thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip',
   'index-finger-metacarpal', 'index-finger-phalanx-proximal', 'index-finger-phalanx-intermediate', 'index-finger-phalanx-distal', 'index-finger-tip',
@@ -222,10 +224,9 @@ class Acc {
       p[i * 3] = x; p[i * 3 + 1] = y; p[i * 3 + 2] = z; nr[i * 3] = nor.getX(i); nr[i * 3 + 1] = nor.getY(i); nr[i * 3 + 2] = nor.getZ(i);
       if (typeof color === 'number') c.setHex(color); else if (typeof color === 'function') c.setHex(color(x, y, z, i)); else c.setRGB(color[i * 3], color[i * 3 + 1], color[i * 3 + 2]);
       col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
-      if (typeof skin === 'number') { si[i * 4] = skin; sw[i * 4] = 1; } else {
-        iw.fill(0); ww.fill(0); skin(x, y, z, i, iw, ww);
-        for (let j = 0; j < 4; j++) { si[i * 4 + j] = iw[j]; sw[i * 4 + j] = ww[j]; }
-      }
+      if (typeof skin === 'number') { iw.fill(0); ww.fill(0); iw[0] = skin; ww[0] = 1; } else { iw.fill(0); ww.fill(0); skin(x, y, z, i, iw, ww); }
+      if (iw[0] === 0 && ww[0] > 0 && z > -0.006) { const k = sstep(-0.006, 0.024, z); iw[3] = FORE; ww[3] = ww[0] * k; ww[0] *= 1 - k; } // the wrist flexes, the bracer stays on the forearm
+      for (let j = 0; j < 4; j++) { si[i * 4 + j] = iw[j]; sw[i * 4 + j] = ww[j]; }
     }
     this.parts[bucket].push({ p, nr, col, si, sw, idx: Array.from(geo.index.array) });
     geo.dispose();
@@ -266,7 +267,7 @@ function mirrorGeo(g) {
 }
 
 // ------------------------------------------------------------------------------------------------
-// Seven original gauntlet designs. suit = darker under-glove, armor = plates, trim = cuffs/rims, glow = power inlays.
+// Original gauntlet designs, one per hero. suit = darker under-glove, armor = plates, trim = cuffs/rims, glow = power inlays.
 export const STYLES = {
   ribbon:   { suit: 0x22308a, suit2: 0x3a54c4, armor: 0x2f5cf0, armor2: 0x9cc0ff, trim: 0xf2f7ff, glow: 0x8fdcff, glow2: 0xffffff, metal: 0.55, rough: 0.26, suitRough: 0.6, knuckle: 'dome', bracer: 'smooth', plateSides: 8, capSides: 8 },
   chrona:   { suit: 0x6a3c1e, suit2: 0x9a6030, armor: 0xf6a030, armor2: 0xffe0a0, trim: 0xf4ecd8, glow: 0xffc85a, glow2: 0xfff4d0, metal: 0.5, rough: 0.32, suitRough: 0.5, knuckle: 'gear', bracer: 'ivory', plateSides: 8, capSides: 8 },
@@ -274,8 +275,15 @@ export const STYLES = {
   verdant:  { suit: 0x2a5234, suit2: 0x4a8450, armor: 0x3e4a44, armor2: 0x6c7a70, trim: 0x8fe03c, glow: 0xb9ff3c, glow2: 0xeaffb8, metal: 0.3, rough: 0.5, suitRough: 0.7, knuckle: 'leaf', bracer: 'smooth', plateSides: 8, capSides: 8 },
   fold:     { suit: 0x5a4844, suit2: 0x806660, armor: 0xf7f1e6, armor2: 0xffd9c6, trim: 0xff8a6b, glow: 0xff7a55, glow2: 0xffd2b8, metal: 0.0, rough: 0.8, suitRough: 0.75, flat: true, knuckle: 'fold', bracer: 'shingle', plateSides: 3, capSides: 5 },
   tinker:   { suit: 0x5b3320, suit2: 0x80502e, armor: 0xd99a3c, armor2: 0xf6cc6a, trim: 0x7e1526, glow: 0x7ff3ff, glow2: 0xeaffff, metal: 0.5, rough: 0.36, suitRough: 0.55, knuckle: 'rivet', bracer: 'smooth', plateSides: 8, capSides: 8 },
-  starling: { suit: 0x1c1850, suit2: 0x342c86, armor: 0x24306e, armor2: 0x5a6cc8, trim: 0xffc83d, glow: 0xffd56a, glow2: 0xfff8e0, metal: 0.62, rough: 0.28, suitRough: 0.55, knuckle: 'dome', bracer: 'smooth', plateSides: 8, capSides: 8 }
+  starling: { suit: 0x1c1850, suit2: 0x342c86, armor: 0x24306e, armor2: 0x5a6cc8, trim: 0xffc83d, glow: 0xffd56a, glow2: 0xfff8e0, metal: 0.62, rough: 0.28, suitRough: 0.55, knuckle: 'dome', bracer: 'smooth', plateSides: 8, capSides: 8 },
+  zman:      { suit: 0x0f2f9c, suit2: 0x2a5fe0, armor: 0xe0a21c, armor2: 0xffdf7a, trim: 0xf4c33a, glow: 0x6fd0ff, glow2: 0xf2fbff, metal: 0.78, rough: 0.27, suitRough: 0.6, knuckle: 'block', bracer: 'smooth', plateSides: 8, capSides: 8 },
+  gloop:     { suit: 0x3fc41a, suit2: 0x8cff3c, armor: 0x5ce022, armor2: 0xc8ff7a, trim: 0x2fa616, glow: 0xd8ff8a, glow2: 0xf8ffe0, metal: 0.0, rough: 0.08, suitRough: 0.08, knuckle: 'drop', bracer: 'slime', plateSides: 8, capSides: 8 },
+  kindle:    { suit: 0x2a1210, suit2: 0x5a2014, armor: 0x7c1c10, armor2: 0xe2521c, trim: 0xf08a24, glow: 0xff8a24, glow2: 0xffe2a0, metal: 0.35, rough: 0.42, suitRough: 0.75, knuckle: 'dome', bracer: 'smooth', plateSides: 8, capSides: 8 },
+  frostbyte: { suit: 0x16406e, suit2: 0x3f86bd, armor: 0x7fc4ea, armor2: 0xeefaff, trim: 0xcfe6f4, glow: 0x9ff0ff, glow2: 0xffffff, metal: 0.25, rough: 0.2, suitRough: 0.6, flat: true, knuckle: 'gem', bracer: 'facet', plateSides: 5, capSides: 6 },
+  boing:     { suit: 0x8c1a5c, suit2: 0xd83a92, armor: 0xff5fa8, armor2: 0xffb0d6, trim: 0x25d0c8, glow: 0xfff06a, glow2: 0xffffff, metal: 0.0, rough: 0.34, suitRough: 0.42, knuckle: 'dome', bracer: 'coil', plateSides: 8, capSides: 8 },
+  zipp:      { suit: 0x17181f, suit2: 0x3a3d4c, armor: 0xf5c814, armor2: 0xfff08a, trim: 0xe8ecf4, glow: 0x7fe9ff, glow2: 0xffffff, metal: 0.45, rough: 0.24, suitRough: 0.5, knuckle: 'fin', bracer: 'smooth', plateSides: 6, capSides: 6 }
 };
+const FORE = 25; // extra bone: forearm
 
 const PALM_CORE = v3(0.003, -0.0212, -0.052);   // center of the palm (under side)
 const EMB_Z = -0.047;
@@ -302,7 +310,7 @@ function buildGauntlet(id) {
     g.applyMatrix4(basisAt(P[1].clone().lerp(P[2], 0.42).add(v3(0.006, -0.004, 0)), x, y.normalize(), d.clone().negate()));
     A.add(0, g, S.suit, 1);
   }
-  A.add(0, loft([0.004, 0.2, 0.245].map((z) => sec(foreSec(z), z)), { sides: 10, n: 2.2 }), suitShade, 0); // mostly hidden under cuff + bracer
+  A.add(0, loft([0.004, 0.2, 0.245].map((z) => sec(foreSec(z), z)), { sides: 10, n: 2.2 }), S.bracer === 'shingle' ? S.armor2 : suitShade, 0); // mostly hidden under cuff + bracer
 
   // ---------------- armor ----------------
   // back-of-hand plate (deforms with the metacarpals)
@@ -392,6 +400,9 @@ function knuckle(A, S, m, p) {
     case 'gem': g = new THREE.OctahedronGeometry(1, 0); g.scale(r * 1.25, r * 0.85, r * 1.45); break;
     case 'fold': g = new THREE.OctahedronGeometry(1, 0); g.scale(r * 1.35, r * 0.62, r * 1.6); break;
     case 'leaf': g = new THREE.SphereGeometry(1, 7, 4); g.scale(r * 0.95, r * 0.55, r * 1.9); g.translate(0, 0, -r * 0.3); break;
+    case 'block': g = new THREE.CylinderGeometry(r * 0.92, r * 1.5, r * 1.0, 4, 1); g.rotateY(PI / 4); g.scale(1.05, 1, 1.25); break;
+    case 'drop': g = new THREE.SphereGeometry(1, 10, 7); g.scale(r * 1.25, r * 0.95, r * 1.5); break;
+    case 'fin': g = new THREE.ConeGeometry(r * 0.95, r * 2.1, 4); g.rotateX(1.05); g.scale(0.8, 0.8, 1.2); break;
     case 'gear': g = new THREE.CylinderGeometry(r * 1.15, r * 1.3, r * 0.75, 8); break;
     case 'rivet': g = new THREE.CylinderGeometry(r * 1.15, r * 1.32, r * 0.7, 8); break;
     default: g = new THREE.SphereGeometry(1, 7, 3, 0, TAU, 0, PI / 2); g.scale(r * 1.3, r * 0.8, r * 1.3); g.translate(0, -r * 0.15, 0);
@@ -408,6 +419,16 @@ function bracer(A, S) {
       const secsK = [sec({ ...s0, w: s0.w - 0.0015, h: s0.h - 0.0015 }, z0), sec({ ...s1, w: s1.w + 0.0028, h: s1.h + 0.0028 }, z1)];
       A.add(1, loft(secsK, { sides: 6, n: 2, a0: 0.5 * PI, a1: 2.5 * PI }), (x, y, z) => mixHex(S.armor, S.trim, sstep(z1 - 0.008, z1, z) * 0.9), 0);
     }
+    return;
+  }
+  if (S.bracer === 'slime') { // a thick wet sleeve of goo with a drippy rim
+    const zz = [0.022, 0.04, 0.07, 0.11, 0.15, 0.19, 0.212];
+    A.add(1, loft(zz.map((z, i) => { const b = bracerSec(z), l = 0.0035 * Math.sin(i * 2.1) + (i === 6 ? 0.004 : 0); return sec({ cx: b.cx, cy: b.cy, w: b.w + l, h: b.h + l }, z); }), { sides: 18, n: 2 }), (x, y, z) => mixHex(S.armor, S.armor2, 0.25 + 0.35 * Math.sin(z * 60 + x * 40)), 0);
+    for (let i = 0; i < 9; i++) { const g = new THREE.SphereGeometry(1, 9, 7), q = 0.004 + rnd() * 0.0065; g.scale(q, q * 0.8, q * (1.1 + rnd())); g.applyMatrix4(onSurface(bracerSec(0.1), 0.02 + rnd() * 0.18, rnd() * TAU, 0.001)); A.add(1, g, S.armor2, 0); }
+    return;
+  }
+  if (S.bracer === 'coil') { // stacked rubber rings, like a spring sleeve
+    for (let k = 0; k < 9; k++) { const z = 0.034 + k * 0.0206; A.add(1, ringAround(bracerSec(z), z, 0.0005, 0.0112, 20, 8, 2.2), k % 3 === 1 ? S.trim : mixHex(S.armor, S.armor2, k % 2 * 0.45), 0); }
     return;
   }
   const col = S.bracer === 'ivory' ? (x, y) => mixHex(S.trim, 0xd8c8a6, 0.4 - 0.4 * sstep(-0.01, 0.03, y)) : (x, y, z) => mixHex(S.armor, S.armor2, 0.08 + 0.3 * sstep(0.005, 0.03, y));
@@ -528,6 +549,39 @@ function accents(A, S, id) {
     const y = emblemBase(A, S, 0.0125);
     const gear = star(0.0108, 0.0084, 8, PI / 8); gear.holes.push(star(0.0048, 0.0048, 12)); emblem(A, S, [gear], y);
     { const c = new THREE.CircleGeometry(0.0034, 12); c.rotateX(-PI / 2); c.translate(0.003, y, EMB_Z); A.add(2, c, S.glow2, palmSkin); }
+  } else if (id === 'zman') {
+    // champion gauntlet: raised Z shield on the hand, double gold rails, heavy flared cuff and rivets
+    for (const da of [-0.62, 0.62]) { const path = []; for (let i = 0; i <= 5; i++) { const z = lerp(0.036, 0.2, i / 5); path.push(secPt(bracerSec(z), z, PI / 2 + da, 0.0012)); } A.add(1, band(path, 0.0085, 0.0034, radialOut), S.armor2, 0); }
+    A.add(1, ringAround(bracerSec(0.19), 0.19, 0.0026, 0.0052, 22, 6), S.trim, 0); A.add(1, ringAround(bracerSec(0.034), 0.034, 0.0018, 0.0036, 22, 5), S.trim, 0);
+    for (let i = 0; i < 10; i++) { const g = new THREE.SphereGeometry(0.0021, 7, 5); g.applyMatrix4(onSurface(bracerSec(0.19), 0.19, (i + 0.5) / 10 * TAU, 0.0074)); A.add(1, g, 0xfff0b8, 0); }
+    const sh = poly([[-0.0165, 0.012], [0, 0.0165], [0.0165, 0.012], [0.0125, -0.007], [0, -0.0175], [-0.0125, -0.007]]);
+    const g = new THREE.ExtrudeGeometry(sh, { depth: 0.0022, bevelEnabled: true, bevelThickness: 0.0009, bevelSize: 0.0009, bevelSegments: 2 }); g.rotateX(-PI / 2); g.translate(0.003, top - 0.0002, EMB_Z); A.add(1, g, S.trim, palmSkin);
+    const z2 = poly([[-0.0088, 0.0092], [0.0088, 0.0092], [0.0088, 0.0052], [-0.0018, -0.0052], [0.0088, -0.0052], [0.0088, -0.0092], [-0.0088, -0.0092], [-0.0088, -0.0052], [0.0018, 0.0052], [-0.0088, 0.0052]]);
+    const zg = new THREE.ExtrudeGeometry(z2, { depth: 0.0012, bevelEnabled: true, bevelThickness: 0.0005, bevelSize: 0.0004, bevelSegments: 1 }); zg.rotateX(-PI / 2); zg.translate(0.003, top + 0.0026, EMB_Z); A.add(1, zg, 0x1747c8, palmSkin);
+  } else if (id === 'gloop') {
+    for (let i = 0; i < 7; i++) { const g = new THREE.SphereGeometry(1, 9, 7), q = 0.003 + rnd() * 0.005, z = -0.01 - rnd() * 0.075; g.scale(q, q * 0.75, q); g.translate(-0.025 + rnd() * 0.055, backTop(z) - 0.001, z); A.add(1, g, S.armor2, palmSkin); }
+  } else if (id === 'kindle') {
+    // flame-cut vents flare back off the bracer; molten slits glow between them
+    for (const a of [0.2, 0.5, 0.8]) for (let k = 0; k < 3; k++) {
+      const z = 0.052 + k * 0.05, L = a === 0.5 ? 0.05 : 0.04, f = new THREE.Shape(); f.moveTo(0, -0.003); f.quadraticCurveTo(L * 0.6, 0.0, L, 0.0145); f.quadraticCurveTo(L * 0.45, 0.012, 0, 0.003); f.closePath();
+      const g = new THREE.ExtrudeGeometry(f, { depth: 0.0022, bevelEnabled: true, bevelThickness: 0.0008, bevelSize: 0.0007, bevelSegments: 1, curveSegments: 6 }); g.translate(0, 0, -0.0011);
+      const m = onSurface(bracerSec(z), z, a * PI, 0), e = m.elements; g.applyMatrix4(basisAt(v3(e[12], e[13], e[14]), Z, v3(e[4], e[5], e[6]), Z.clone().cross(v3(e[4], e[5], e[6])))); A.add(1, g, (x, y, zz) => mixHex(S.armor, S.trim, sstep(z, z + L, zz)), 0);
+      const h = new THREE.OctahedronGeometry(1, 0); h.scale(0.0022, 0.0012, 0.013); h.applyMatrix4(onSurface(bracerSec(z), z + 0.012, a * PI + 0.27, 0.0004)); A.add(2, h, S.glow, 0);
+    }
+    const y = emblemBase(A, S), fl = new THREE.Shape(); fl.moveTo(0, 0.0125); fl.quadraticCurveTo(0.003, 0.006, 0.0068, 0.0015); fl.quadraticCurveTo(0.0098, -0.0078, 0, -0.01); fl.quadraticCurveTo(-0.0098, -0.0078, -0.0062, 0.0008); fl.quadraticCurveTo(-0.004, 0.0032, -0.0036, 0.006); fl.quadraticCurveTo(-0.0005, 0.007, 0, 0.0125); emblem(A, S, [fl], y);
+  } else if (id === 'frostbyte') {
+    // grown ice: crystal clusters along the ridge and a six-arm snow star
+    for (let i = 0; i < 11; i++) { const z = 0.045 + rnd() * 0.15, a = (0.24 + rnd() * 0.52) * PI, L = 0.012 + rnd() * 0.018, g = new THREE.CylinderGeometry(0.0004, 0.0042, L, 6, 1); g.translate(0, L / 2 - 0.002, 0); g.rotateX(0.55 + rnd() * 0.4); g.rotateZ((rnd() - 0.5) * 0.7); g.applyMatrix4(onSurface(bracerSec(z), z, a, -0.001, 2)); A.add(1, g, i % 3 ? 0xd8f4ff : 0x9fdcf6, 0); }
+    const y = emblemBase(A, S, 0.0135), arms = []; for (let i = 0; i < 6; i++) { const a = i / 6 * TAU, c = Math.cos(a), s = Math.sin(a), P2 = (u, w) => [c * u - s * w, s * u + c * w]; arms.push(poly([P2(0.0015, -0.0008), P2(0.0115, -0.0007), P2(0.0115, 0.0007), P2(0.0015, 0.0008)])); for (const q of [1, -1]) arms.push(poly([P2(0.006, 0), P2(0.0093, q * 0.0034), P2(0.0082, q * 0.004), P2(0.0048, 0)])); }
+    emblem(A, S, arms, y);
+  } else if (id === 'boing') {
+    const y = emblemBase(A, S, 0.0135), rg = star(0.0115, 0.0115, 14); rg.holes.push(star(0.0078, 0.0078, 14)); emblem(A, S, [rg, star(0.0044, 0.0044, 12)], y);
+    for (let i = 0; i < 6; i++) { const g = new THREE.SphereGeometry(0.0034, 9, 6), a = i / 6 * TAU; g.scale(1, 0.6, 1); g.translate(0.003 + Math.cos(a) * 0.021, backTop(EMB_Z) - 0.0016, EMB_Z + Math.sin(a) * 0.021); A.add(1, g, S.trim, palmSkin); }
+  } else if (id === 'zipp') {
+    // swept wing blades and lightning inlays
+    for (const [a, L] of [[0.0, 0.085], [1.0, 0.085], [0.12, 0.06], [0.88, 0.06]]) { const f = new THREE.Shape(); f.moveTo(0, -0.004); f.lineTo(L, 0.02); f.lineTo(L * 0.72, 0.004); f.lineTo(0, 0.004); f.closePath(); const g = new THREE.ExtrudeGeometry(f, { depth: 0.002, bevelEnabled: true, bevelThickness: 0.0006, bevelSize: 0.0006, bevelSegments: 1 }); g.translate(0, 0, -0.001); const z = 0.09, m = onSurface(bracerSec(z), z, a * PI, 0.0005), e = m.elements, N = v3(e[4], e[5], e[6]); g.applyMatrix4(basisAt(v3(e[12], e[13], e[14]), Z, N, Z.clone().cross(N))); A.add(1, g, S.trim, 0); }
+    for (const da of [-0.62, 0.62]) { const path = []; for (let i = 0; i <= 8; i++) { const z = lerp(0.045, 0.17, i / 8); path.push(secPt(bracerSec(z), z, PI / 2 + da + (i % 2 ? 0.1 : -0.1), 0.0008)); } A.add(2, band(path, 0.0026, 0.0005, radialOut), S.glow, 0); }
+    const y = emblemBase(A, S); emblem(A, S, [poly([[0.003, 0.0118], [-0.0066, -0.0012], [-0.0012, -0.0012], [-0.0036, -0.0118], [0.0068, 0.0024], [0.0012, 0.0024]])], y);
   } else if (id === 'starling') {
     // star-studded night glove: tiny stars across the bracer and hand, a gold crescent and a star emblem
     for (let i = 0; i < 18; i++) {
@@ -560,7 +614,7 @@ function fxTexture() {
   const t = new THREE.CanvasTexture(c); t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; return t;
 }
 const FIXED = 4, MAXP = 100;
-class FX {
+export class FX {
   constructor() {
     const geo = new THREE.PlaneGeometry(1, 1);
     this.cellAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAXP), 1); geo.setAttribute('aCell', this.cellAttr);
@@ -612,7 +666,7 @@ class FX {
 }
 
 // ------------------------------------------------------------------------------------------------
-const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _n = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _n = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _place = new THREE.Matrix4(), _pp = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1);
 const _curls = new Float32Array(5);
 const HALO_L = [INV[0][10].clone(), INV[1][10].clone()].map((inv, s) => v3(s ? PALM_CORE.x : -PALM_CORE.x, PALM_CORE.y - 0.004, PALM_CORE.z).applyMatrix4(inv));
@@ -625,13 +679,16 @@ export class HeroHands {
     this.holder = new THREE.Group(); this.holder.name = 'heroHands'; parent.add(this.holder);
     this.fx = new FX(); this.holder.add(this.fx.mesh);
     this.sides = [0, 1].map((s) => {
-      const bones = []; for (let k = 0; k < 25; k++) { const b = new THREE.Bone(); b.matrixAutoUpdate = false; b.matrixWorldAutoUpdate = false; bones.push(b); }
-      const skeleton = new THREE.Skeleton(bones, INV[s].map((m) => m.clone()));
-      for (let k = 0; k < 25; k++) bones[k].matrixWorld.copy(CANON[s][k]);
-      return { s, bones, mw: bones.map((b) => b.matrixWorld), skeleton, mesh: null, glowMat: null, on: false, charge: 1, glow: 1, castT: 0, fly: 0, pinch: 0 };
+      const bones = []; for (let k = 0; k < 26; k++) { const b = new THREE.Bone(); b.matrixAutoUpdate = false; b.matrixWorldAutoUpdate = false; bones.push(b); }
+      const skeleton = new THREE.Skeleton(bones, [...INV[s], INV[s][0]].map((m) => m.clone()));
+      for (let k = 0; k < 26; k++) bones[k].matrixWorld.copy(CANON[s][k === 25 ? 0 : k]);
+      return { s, bones, mw: bones.map((b) => b.matrixWorld), skeleton, mesh: null, glowMat: null, on: false, charge: 1, glow: 1, castT: 0, fly: 0, pinch: 0, tracked: false, lost: 9, hold: new THREE.Matrix4(), rest: new THREE.Matrix4() };
     });
     this.mode = 'none'; this.flatOn = false; this.time = 0; this.flyK = 0; this.lastBurst = -9; this.flip = 1; this.wakeAcc = [0, 0];
     this.gc = new THREE.Color(); this.gc2 = new THREE.Color();
+    this.hidden = false;   // views: hand-hero mode hides the meshes but keeps every joint up to date
+    this.keep = false;     // views: true while the full body is shown, so lost hands settle on the armrests instead of vanishing
+    this.onCast = null;    // views: (i, dir) => void, called on every cast in every mode
     this.setHero('ribbon');
   }
 
@@ -640,14 +697,15 @@ export class HeroHands {
     if (!STYLES[id]) id = 'ribbon';
     if (this.heroId === id && this.sides[0].mesh) return;
     this.heroId = id; const S = STYLES[id], geos = buildGauntlet(id);
-    const suit = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: S.suitRough, metalness: 0.05, envMapIntensity: 0.8 });
-    const armor = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: S.rough, metalness: S.metal, flatShading: !!S.flat, envMapIntensity: 1.25 });
+    const fx = SKIN_FX[id] || 'none', slime = fx === 'slime';
+    const suit = patchSuit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: S.suitRough, metalness: 0.05, envMapIntensity: slime ? 1.3 : 0.8 }), { kind: 'glove', fx, sel: slime ? 1 : 0.42, bump: slime ? 0 : 0.00026, rim: S.glow, rimK: 0.1, glow: S.glow });
+    const armor = patchSuit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: S.rough, metalness: S.metal, flatShading: !!S.flat, envMapIntensity: 1.25 }), { kind: 'armor', fx, sel: 1, bump: slime ? 0 : 0.00012, wear: S.metal > 0.2 ? 0.75 : 0.3, panels: S.bracer === 'smooth' || S.bracer === 'ivory' || S.bracer === 'facet', trim: S.trim, rim: S.glow, rimK: 0.1, glow: S.glow });
     for (const sd of this.sides) {
       const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
       if (sd.mesh) { sd.mesh.geometry.dispose(); const m = sd.mesh.material; m[2].dispose(); if (sd.s === 1) { m[0].dispose(); m[1].dispose(); } this.holder.remove(sd.mesh); }
       const mesh = new THREE.SkinnedMesh(geos[sd.s], [suit, armor, glowMat]);
       mesh.bindMode = THREE.DetachedBindMode; mesh.bind(sd.skeleton, new THREE.Matrix4());
-      mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = false; mesh.visible = false; mesh.name = 'heroGauntlet' + (sd.s ? 'R' : 'L');
+      mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = false; mesh.visible = false; mesh.renderOrder = slime ? 3 : 0; mesh.name = 'heroGauntlet' + (sd.s ? 'R' : 'L');
       this.holder.add(mesh); sd.mesh = mesh; sd.glowMat = glowMat;
     }
     this.gc.setHex(S.glow); this.gc2.setHex(S.glow2);
@@ -662,12 +720,12 @@ export class HeroHands {
 
   /** Trigger the cast effect at a hand (i = XR hand index, or undefined for screen play). dir = world aim. */
   cast(i, dir, hands) {
-    let sd;
-    if (this.mode === 'vr' && i !== undefined && hands) { const st = hands.state[i]; sd = this.sides[st.handed === 'left' ? 0 : st.handed === 'right' ? 1 : i]; }
+    let sd; if (this.onCast) this.onCast(i, dir);
+    if (this.mode === 'vr' && i !== undefined && hands) { const st = hands.state[i] || {}; sd = this.sides[st.handed === 'left' ? 0 : st.handed === 'right' ? 1 : i]; }
     else { this.flip = 1 - this.flip; sd = this.sides[this.mode === 'flat' ? this.flip : 1]; }
     sd.castT = 1;
     const calm = !!settings.reduceEffects;
-    if (this.time - this.lastBurst < (calm ? 1.0 : 0.4) || !sd.on) return; // never more than 2.5 bursts a second
+    if (this.time - this.lastBurst < (calm ? 1.0 : 0.4) || !sd.on || this.hidden) return; // never more than 2.5 bursts a second
     this.lastBurst = this.time;
     // muzzle: pinch point in the headset, palm front on a screen
     const mw = sd.mw;
@@ -684,22 +742,23 @@ export class HeroHands {
   }
 
   update(dt, hands, headFwd, powers, flight) {
-    this.time += dt;
+    this.time += dt; SUIT_TIME.value = this.time;
     const presenting = !!(this.renderer && this.renderer.xr.isPresenting);
     const tracked = hands && hands.anyTracked();
-    const mode = tracked ? 'vr' : !presenting && this.flatOn ? 'flat' : 'none';
+    const mode = tracked || (presenting && this.keep) ? 'vr' : !presenting && this.flatOn ? 'flat' : 'none';
     if (mode !== this.mode) this.setMode(mode);
     if (mode === 'none') return;
     const p = powers && powers.power, ready = p ? 1 - clamp01(powers.cd / p.cooldown) : 1;
     const speedK = flight ? clamp01(flight.speed / 12) : 0;
     this.flyK += (speedK - this.flyK) * Math.min(1, dt * 3);
-    if (mode === 'vr') this.fromJoints(hands, speedK); else this.poseFlat(dt);
+    if (mode === 'vr') this.fromJoints(hands, speedK, dt); else this.poseFlat(dt);
+    for (const sd of this.sides) sd.mw[FORE].copy(sd.mw[0]); // straight wrist unless the body view solves a real elbow
     // effects + glow, per hand
     const calm = !!settings.reduceEffects, g = this.gc, g2 = this.gc2;
     for (let si = 0; si < 2; si++) {
       const sd = this.sides[si];
-      sd.mesh.visible = sd.on;
-      if (!sd.on) { this.fx.fixed(sd.s, 0, 0, 0, 0, 0, 0, 0); this.fx.fixed(2 + sd.s, 0, 0, 0, 0, 0, 0, 0); continue; }
+      sd.mesh.visible = sd.on && !this.hidden;
+      if (!sd.on || this.hidden) { this.fx.fixed(sd.s, 0, 0, 0, 0, 0, 0, 0); this.fx.fixed(2 + sd.s, 0, 0, 0, 0, 0, 0, 0); continue; }
       sd.charge += (ready - sd.charge) * Math.min(1, dt * (calm ? 2 : 5));
       if (sd.castT > 0) sd.castT = Math.max(0, sd.castT - dt / 0.5);
       const pinchK = sd.pinch, want = 0.65 + 0.6 * sd.charge + 0.25 * pinchK + 0.2 * sd.fly;
@@ -732,19 +791,30 @@ export class HeroHands {
     this.fx.update(dt);
   }
 
-  fromJoints(hands, speedK) {
-    this.sides[0].on = this.sides[1].on = false;
+  fromJoints(hands, speedK, dt = 0.014) {
+    for (const sd of this.sides) sd.tracked = false;
     for (let i = 0; i < 2; i++) {
       const st = hands.state[i], h = hands.hands[i];
-      if (!st.tracked || !h.joints || !h.joints.wrist) continue;
+      if (!st || !st.tracked || !h || !h.joints || !h.joints.wrist) continue;
       const sd = this.sides[st.handed === 'left' ? 0 : st.handed === 'right' ? 1 : i];
-      let ok = 0;
-      for (let k = 0; k < 25; k++) { const j = h.joints[JOINT_NAMES[k]]; if (j && j.visible !== false) { sd.mw[k].copy(j.matrix); ok++; } }
+      let ok = 0; for (let k = 0; k < 25; k++) { const j = h.joints[JOINT_NAMES[k]]; if (j && j.visible !== false) ok++; }
       if (ok < 20) continue;
-      sd.on = true;
+      for (let k = 0; k < 25; k++) { const j = h.joints[JOINT_NAMES[k]]; if (j && j.visible !== false) sd.mw[k].copy(j.matrix); }
+      sd.on = sd.tracked = true; sd.lost = 0; sd.hold.copy(sd.mw[0]);
       sd.fly = Math.max(st.thrust || 0, st.squeeze || 0, speedK * 0.6);
       at(sd.mw[4], _v); at(sd.mw[9], _w); const d = _v.distanceTo(_w);
       sd.pinch = st.pinch ? 1 : clamp01((0.05 - d) / 0.03) * 0.6;
+    }
+    for (const sd of this.sides) {
+      if (sd.tracked) continue;
+      sd.lost += dt; sd.pinch = 0; sd.fly = 0;
+      if (!this.keep) { sd.on = false; continue; }
+      if (sd.lost < 0.35 && sd.on) continue;                      // short dropouts: hold the last pose
+      const k = sd.lost > 2 ? 1 : sstep(0.35, 1.2, sd.lost);      // then ease down onto the armrest
+      sd.hold.decompose(_pp, _q, _n); sd.rest.decompose(_v, _q2, _n); _pp.lerp(_v, k); _q.slerp(_q2, k); _place.compose(_pp, _q, _one);
+      const br = Math.sin(this.time * 1.1 + sd.s) * 0.02;
+      _curls[0] = 0.32 + br; _curls[1] = 0.34 + br; _curls[2] = 0.42 + br; _curls[3] = 0.48 + br; _curls[4] = 0.52 + br;
+      poseHand(sd.mw, _place, _curls, 0.05, sd.s); sd.on = true;
     }
   }
 
@@ -757,9 +827,9 @@ export class HeroHands {
       const u = 1 - c, push = c > 0 ? (u < 0.14 ? u / 0.14 : u < 0.4 ? 1 - (u - 0.14) / 0.26 * 1.35 : -0.35 * (1 - (u - 0.4) / 0.6)) : 0;
       const blast = c > 0 ? (u < 0.1 ? u / 0.1 : u < 0.55 ? 1 : 1 - (u - 0.55) / 0.45) : 0;
       const sway = Math.sin(t * 1.25 + sd.s * 1.7), sway2 = Math.sin(t * 0.7 + sd.s);
-      const x = sg * (0.155 - 0.012 * fly - 0.022 * blast) + sway2 * 0.003;
-      const y = -0.175 + 0.022 * fly + 0.05 * blast + sway * 0.004;
-      const z = -0.30 - 0.07 * fly - 0.1 * blast - 0.05 * push;
+      const x = sg * (0.215 - 0.03 * fly - 0.05 * blast) + sway2 * 0.003;
+      const y = -0.215 + 0.03 * fly + 0.07 * blast + sway * 0.004;
+      const z = -0.43 - 0.08 * fly - 0.05 * blast - 0.05 * push;
       // the bracer is rigid with the wrist, so the hand pitches up as it reaches: forearms angle down out of view
       const pitch = lerp(lerp(0.2, 0.55, fly), 1.12, blast), yaw = sg * lerp(lerp(0.32, 0.22, fly), 0.18, blast), roll = sg * lerp(lerp(-0.55, -0.3, fly), -0.05, blast);
       _e.set(pitch, yaw, roll, 'YXZ'); _q.setFromEuler(_e); _pp.set(x, y, z);
@@ -767,7 +837,7 @@ export class HeroHands {
       const cf = lerp(lerp(0.38, 0.96, fly), 0.02, blast), ct = lerp(lerp(0.3, 0.85, fly), 0.0, blast);
       _curls[0] = ct; _curls[1] = cf * 0.9; _curls[2] = cf; _curls[3] = cf * 1.03; _curls[4] = cf * 1.06;
       poseHand(sd.mw, _place, _curls, lerp(0.05, 0.16, blast), sd.s);
-      sd.on = true; sd.fly = fly; sd.pinch = 0;
+      sd.on = true; sd.tracked = false; sd.fly = fly; sd.pinch = 0;
     }
   }
 

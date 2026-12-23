@@ -1,318 +1,184 @@
 // CouchCape heroes B: fold (Origa), tinker (Tinker Red), starling (Starling).
-// Built on hero-kit.js: one skeleton per hero, smooth skinned body, stylized face, idle / hover / fly / cast poses.
-// 100% procedural three.js (r160). build() -> { group, update(dt, t), cast(), gloveColor }
+// Built on hero-kit.js. build() -> { group, update(dt, t), cast(), gloveColor, signature(on) }
 import * as THREE from 'three';
 import {
-  TAU, clamp, lerp, sstep, mixHex, shade, v3, hash2, sphG, sboxG, blob, limb, sweep, curvePts, plate, basis,
-  makeHero, buildBody, hairCap, lock, torsoBand, torsoLine, torsoPt, torsoW, limbLine, limbSleeve, limbAxis,
-  chainWeight, definePose, waveChain, assemble, stdMat, Bag, cape, addHead, stdPoses,
+  TAU, PI, BUILD, MT, KIND, clamp, lerp, sstep, frac, mixHex, shade, v3, hash2, sphG, sboxG, torusG, blob, limb, sweep, curvePts, plate, basis, star5, gridG,
+  makeHero, buildBody, addHead, hairCap, lock, sleeve, patch, rope, strap, conform, surfPt, frontPt, backPt, torsoPt, armW, legW, flameMat, cardsMesh,
+  stdMat, waveChain, chainWeight, assemble, cape, stdPoses, POSE, HIP, pad, shin, badge, facet, Thick, orientOut,
 } from './hero-kit.js';
-
 const { Vector3: V3, Matrix4: M4, Quaternion: Q, Euler: E } = THREE;
-const OUT = 0;
-// matrix sitting on the torso surface (z axis = outward normal, y = up), for plates and badges
-function onTorso(H, y, a, off, rx = 0) {
-  const p = torsoPt(H, y, a, off), n = v3(Math.sin(a), 0, Math.cos(a)), x = new V3().crossVectors(v3(0, 1, 0), n).normalize();
-  const m = basis(x, v3(0, 1, 0), n, p); if (rx) m.multiply(new M4().makeRotationX(rx)); return m;
-}
-function star5(r, ri = 0.45) { const pts = []; for (let i = 0; i < 10; i++) { const a = i / 10 * TAU, rr = i % 2 ? r * ri : r; pts.push([Math.sin(a) * rr, Math.cos(a) * rr]); } return pts; }
-// flat paper panel through points (triangle fan), double-sided via material
-function panel(pts) { const pos = []; for (let i = 1; i < pts.length - 1; i++) pos.push(...pts[0].toArray(), ...pts[i].toArray(), ...pts[i + 1].toArray()); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); return g; }
+const F2 = PI / 2, BK = -PI / 2;
 
-// ================================================================= 5. FOLD (Origa)
+// flat sheet with real thickness: triangle fan front and back, crisp folds
+function sheet(pts, th = 0.0022) { const pos = [], n = new V3().crossVectors(pts[1].clone().sub(pts[0]), pts[2].clone().sub(pts[0])).normalize().multiplyScalar(th), f = pts.map((p) => p.clone().add(n)), b = pts.map((p) => p.clone().sub(n)), t = (...q) => q.forEach((p) => pos.push(p.x, p.y, p.z)); for (let i = 1; i < pts.length - 1; i++) { t(f[0], f[i], f[i + 1]); t(b[0], b[i + 1], b[i]); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); return g; }
+
+// ================================================================= ORIGA: paper blade dancer
 function buildFold() {
-  const CH = 0x2b2b35, CH2 = 0x1a1a22, IV = 0xfffaf0, IV2 = 0xe6dcc8, CORAL = 0xff7f66, CORAL2 = 0xe2563e, PEACH = 0xffc2a0, GLOW = 0xff7a55;
-  const SK = 0xf7d4bc, SK2 = 0xe0a88a;
-  const H = makeHero({ build: 'f', scale: 0.95, sw: 0.168, hw: 0.088 });
-  buildBody(H, {
-    skin: SK, glove: IV, palm: IV2, sole: CH2, curl: 0.35,
-    suit(x, y, z, part, nx, ny, nz) {
-      const ax = Math.abs(x);
-      if (part === 'neck') return y > 1.47 ? mixHex(SK, SK2, 0.15) : CH;
-      let c = mixHex(CH, CH2, clamp(-nz * 0.5 + 0.1) * 0.6);
-      if (part === 'torso' && z > 0 && y > 1.04) {
-        const lap = ax - 0.018 < (y - 1.04) * 0.55 && ax > 0.018; // folded paper lapels
-        if (lap) c = x > 0 ? mixHex(IV, IV2, sstep(1.42, 1.1, y) * 0.4) : mixHex(IV2, 0xcfc2a8, sstep(1.42, 1.1, y) * 0.4);
-        if (ax <= 0.018 && y < 1.42) c = CORAL;
-      }
-      if (part === 'shoulder') c = mixHex(IV, IV2, clamp(-ny) * 0.6);
-      if (part === 'leg' && nz > 0.5 && y > 0.6 && y < 0.82) c = mixHex(CH, IV2, 0.08);
-      return c;
-    },
-    boot(x, y, z) { return z > 0.12 && y < 0.1 ? CORAL : mixHex(IV, IV2, sstep(0.3, 0.05, y) * 0.6); },
-  });
-  const T = H.bag('trim'); T.w = torsoW;
-  T.add(torsoBand(H, 0.985, 1.02, 0.008, CORAL), CORAL, { w: torsoW });
-  // folded paper skirt panels around the hips
-  for (let i = 0; i < 7; i++) {
-    const a = lerp(1.0, TAU - 1.0, i / 6), top = torsoPt(H, 0.99, a, 0.014), bot = torsoPt(H, 0.84, a, 0.065), n = v3(Math.sin(a), 0, Math.cos(a)), t = new V3().crossVectors(v3(0, 1, 0), n).normalize();
-    const w = 0.05, p0 = top.clone().addScaledVector(t, -w), p1 = top.clone().addScaledVector(t, w), p2 = bot.clone().addScaledVector(t, w * 1.25).add(v3(0, 0.03, 0)), p3 = bot.clone().addScaledVector(t, -w * 1.25).add(v3(0, 0.03, 0)), tip = bot.clone().addScaledVector(n, 0.02).add(v3(0, -0.01, 0));
-    const wfn = (x, y, z) => { const side = x > 0 ? 'L' : 'R', k = sstep(0.97, 0.82, y) * 0.6; return [['hips', 1 - k], ['thigh' + side, k]]; };
-    T.add(panel([p0, p1, p2, tip, p3]), i % 2 ? IV : IV2, { flat: true, w: wfn });
-    T.add(sweep([p3, tip, p2], 0.004, 4, 1), CORAL, { w: wfn });
+  const IV = 0xfffaf0, IV2 = 0xe4d8c0, CO = 0xff5a42, CO2 = 0xc8301c, CH = 0x23222e, CH2 = 0x12121a, GO = 0xf0b040, SK = 0xf0c6a4, PA = MT.paper;
+  const H = makeHero({ build: 'f', scale: 0.98, sw: 0.168, hw: 0.088 });
+  buildBody(H, { glove: CO, palm: CO2, sole: CH2, boot: IV, toe: CO, toeMt: MT.enamel, bootMt: [0.6, 0, 0, 2], gloveMt: [0.5, 0, 0, 2], curl: 0.35, bootW: 0.9 });
+  const T = H.bag('suit'), J = H.J, s2 = (pts, c, w, o = {}) => T.add(sheet(pts, o.th), c, { flat: true, mt: o.mt || PA, w });
+  // emblem: folded crane in relief
+  { const c = frontPt(H, 0, 1.3, 0.02), q = (x, y, z = 0) => v3(c.x + x * 1.15, c.y + y * 1.15, c.z + z), tri = (a, b, d, k) => s2([a, b, d], k, 'chest', { th: 0.003, mt: [0.5, 0, 0.12, 1] }); tri(q(0, -0.03, 0.012), q(0.085, 0.052, 0), q(0.012, 0.014, 0.016), CO); tri(q(0, -0.03, 0.012), q(-0.012, 0.014, 0.016), q(-0.085, 0.052, 0), CO2); tri(q(0, -0.03, 0.013), q(0.012, 0.014, 0.017), q(-0.012, 0.014, 0.017), 0xff8a70); tri(q(-0.006, -0.018, 0.012), q(-0.05, -0.03, 0.004), q(-0.058, 0.004, 0.004), CO); tri(q(0.006, -0.018, 0.012), q(0.066, -0.05, 0.002), q(0.03, -0.03, 0.008), CO2); }
+  // obi with a folded knot
+  sleeve(H, T, 'torso', 0.985, 1.065, 0.011, CO, { mt: [0.55, 0, 0, 1], nv: 2 }); sleeve(H, T, 'torso', 1.018, 1.03, 0.0145, GO, { mt: MT.gold }); { const b = backPt(H, 0, 1.03, 0.014), w = 'spine'; for (const s of [-1, 1]) { const q = (x, y, z) => v3(b.x + s * x, b.y + y, b.z - z); s2([q(0, 0, 0.01), q(0.11, 0.06, 0.03), q(0.12, -0.02, 0.05)], CO, w); s2([q(0, 0, 0.01), q(0.12, -0.02, 0.05), q(0.06, -0.05, 0.02)], CO2, w); s2([q(0.01, -0.01, 0.01), q(0.05, -0.05, 0.04), q(0.075, -0.26, 0.07), q(0.03, -0.2, 0.03)], s > 0 ? CO : CO2, 'hips'); } }
+  // pleated paper skirt: sharp mountain and valley folds, coral edge
+  { const N = 22; for (let i = 0; i < N; i++) { const a0 = lerp(0.62, TAU - 0.62, i / N), a1 = lerp(0.62, TAU - 0.62, (i + 1) / N), P = (a, m, y, o) => torsoPt(H, y, a, o + (m ? 0.014 : 0)).setY(y), b = (a, m) => { const p = torsoPt(H, 0.9, a, 0.085 + (m ? 0.045 : 0)); p.y = 0.72 - 0.09 * (1 - Math.cos(a)) * 0.5 - (m ? 0.02 : 0); return p; }, m0 = i % 2, m1 = 1 - m0, w = (x, y) => { const k = sstep(0.95, 0.72, y) * 0.55; return [['hips', 1 - k], ['thigh' + (x > 0 ? 'L' : 'R'), k]]; }; const A = P(a0, m0, 0.99, 0.008), B = P(a1, m1, 0.99, 0.008), C = b(a1, m1), D = b(a0, m0), e = 0.9, C1 = B.clone().lerp(C, e), D1 = A.clone().lerp(D, e); s2([A, B, C1, D1], m0 ? IV : IV2, w); s2([D1, C1, C, D], CO, w); } }
+  for (const L of ['L', 'R']) { const s = L === 'L' ? 1 : -1, sp = J['arm' + L], w = () => [['arm' + L, 0.75], ['clav' + L, 0.25]];
+    // folded shoulder blades, three layers
+    for (const [i, l, y, c] of [[0, 0.19, 0.0, IV2], [1, 0.16, 0.03, IV], [2, 0.12, 0.055, CO]]) { const q = (x, yy, z) => v3(sp.x + s * x, sp.y + y + yy, sp.z + z); s2([q(-0.05, 0.03, 0), q(0.03, 0.02, 0.075), q(l, 0.03 + i * 0.012, 0)], c, w); s2([q(-0.05, 0.03, 0), q(l, 0.03 + i * 0.012, 0), q(0.03, 0.02, -0.075)], shade(c, 0.88), w); s2([q(0.03, 0.02, 0.075), q(0.035, -0.045, 0.06), q(l, 0.03 + i * 0.012, 0)], shade(c, 0.8), w); }
+    // open paper sleeves
+    { const c = J['fore' + L].clone().lerp(J['hand' + L], 0.72), e = J['fore' + L].clone().lerp(J['hand' + L], 0.02), n = 8, fw = 'fore' + L; for (let i = 0; i < n; i++) { const p = (k, m) => { const a = k / n * TAU, r = m ? (k % 2 ? 0.098 : 0.078) : 0.05, b = m ? c : e; return v3(b.x + Math.cos(a) * r, b.y + (m ? -0.03 * Math.max(0, -Math.sin(a)) - (k % 2 ? 0.02 : 0) : 0), b.z + Math.sin(a) * r - (m ? 0.018 : 0)); }; const A = p(i, 0), B = p(i + 1, 0), C = p(i + 1, 1), D = p(i, 1), C1 = B.clone().lerp(C, 0.86), D1 = A.clone().lerp(D, 0.86); s2([A, B, C1, D1], i % 2 ? IV : IV2, fw); s2([D1, C1, C, D], CO, fw); } }
+    sleeve(H, T, 'arm' + L, 0.88, 0.97, 0.008, GO, { mt: MT.gold });
+    sleeve(H, T, 'leg' + L, 0.55, 0.98, (t) => 0.006 + 0.01 * Math.pow(1 - t, 2), IV, { nv: 4, mt: [0.6, 0, 0, 2], dip: (a) => -0.07 * Math.max(0, Math.sin(a)) }); sleeve(H, T, 'leg' + L, 0.545, 0.568, 0.02, CO, { mt: MT.enamel, dip: (a) => -0.07 * Math.max(0, Math.sin(a)) });
+    for (const u of [0.66, 0.74, 0.82]) rope(H, T, 'leg' + L, [[u, F2 - 1.2], [u + 0.035, F2], [u, F2 + 1.2]], 0.005, CO, { mt: MT.enamel, off: 0.013, n: 10 });
   }
-  for (const L of ['L', 'R']) {
-    const s = L === 'L' ? 1 : -1, sp = H.J['arm' + L];
-    const m = new M4().compose(v3(sp.x + s * 0.025, sp.y + 0.035, sp.z), new Q().setFromEuler(new E(0, 0, -s * 0.55)), v3(1, 1, 1));
-    T.add(new THREE.ConeGeometry(0.085, 0.07, 4, 1), (x, y) => mixHex(IV, IV2, clamp((sp.y - y) * 12)), { m: m.clone().multiply(new M4().makeRotationY(Math.PI / 4)).multiply(new M4().makeScale(1, 1, 0.9)), flat: true, w: (x, y, z) => [['arm' + L, 0.75], ['clav' + L, 0.25]] });
-    limbSleeve(H, T, 'arm' + L, 0.62, 0.99, (t) => 0.006 + 0.014 * t, (x, y, z) => mixHex(IV, IV2, 0.5 + 0.5 * Math.sin(y * 90)), 5, 4, 0.9);
-    limbSleeve(H, T, 'leg' + L, 0.62, 0.66, 0.02, CORAL, 5, 1, 0.9);
-    limbSleeve(H, T, 'leg' + L, 0.46, 0.57, 0.01, IV, 5, 2, 0.9);
-  }
-  const G = H.bag('glow');
-  for (const L of ['L', 'R']) { limbLine(H, G, 'leg' + L, 0.08, 0.45, OUT, 0.0038, GLOW, 10); limbLine(H, G, 'arm' + L, 0.12, 0.6, OUT, 0.0034, GLOW, 10); }
-  for (const s of [-1, 1]) torsoLine(H, G, [[1.03, s * 1.5], [1.2, s * 1.62], [1.4, s * 1.45]], 0.0036, GLOW, 14, 0.006);
-  // origami wings on two-bone chains
-  const wings = {};
-  for (const s of [1, -1]) {
-    const L = s > 0 ? 'L' : 'R', r0 = v3(s * 0.06, 1.37, -0.15), e0 = v3(s * 0.3, 1.5, -0.21), t0 = v3(s * 0.6, 1.66, -0.25);
-    const nm = H.addChain('wing' + L, 'chest', [r0, e0]); wings[L] = nm;
-    const B = H.bag('wing');
-    const lo0 = v3(s * 0.07, 1.06, -0.17), lo1 = v3(s * 0.36, 1.14, -0.24), cr0 = r0.clone().lerp(lo1, 0.5).add(v3(0, 0, -0.03));
-    const ed = (x, y, z) => (y > 1.45 && Math.abs(x) > 0.25 ? CORAL : IV);
-    B.add(panel([r0, e0, cr0]), IV, { w: nm[0] }); B.add(panel([e0, lo1, cr0]), IV2, { w: nm[0] }); B.add(panel([lo1, lo0, cr0]), IV, { w: nm[0] }); B.add(panel([lo0, r0, cr0]), IV2, { w: nm[0] });
-    const lo2 = v3(s * 0.52, 1.24, -0.26), cr1 = e0.clone().lerp(lo2, 0.5).add(v3(s * 0.04, 0.03, -0.03));
-    B.add(panel([e0, t0, cr1]), (x, y) => mixHex(IV, CORAL, sstep(1.55, 1.66, y)), { w: nm[1] }); B.add(panel([t0, lo2, cr1]), IV2, { w: nm[1] }); B.add(panel([lo2, lo1, cr1]), IV, { w: nm[1] }); B.add(panel([lo1, e0, cr1]), mixHex(IV2, PEACH, 0.3), { w: (x, y, z) => [[nm[0], 0.5], [nm[1], 0.5]] });
-    B.add(sweep([r0, e0, t0], 0.006, 5, 1), CORAL, { w: (x, y, z) => (Math.abs(x) < Math.abs(e0.x) - 0.02 ? [[nm[0], 1]] : [[nm[1], 1]]) });
-  }
-  // paper crane perched on her raised hand (rides the right hand bone)
-  { const B = H.bag('trim'), w = H.J.handR.clone().add(v3(-0.02, -0.06, 0.06));
-    const c = w.clone().add(v3(0, 0.0, 0.0));
-    const crane = [[v3(0, 0, -0.05), v3(0, 0.03, 0.0), v3(0, -0.01, 0.05)], [v3(0, 0.03, 0.0), v3(0.07, 0.06, 0.0), v3(0, -0.01, 0.02)], [v3(0, 0.03, 0.0), v3(-0.07, 0.06, 0.0), v3(0, -0.01, 0.02)], [v3(0, 0.0, 0.04), v3(0, 0.06, 0.08), v3(0, 0.02, 0.05)], [v3(0, 0.0, -0.04), v3(0, 0.05, -0.08), v3(0, 0.015, -0.05)]];
-    crane.forEach((tri, i) => B.add(panel(tri.map((p) => p.clone().add(c))), i === 3 ? CORAL : (i % 2 ? IV : IV2), { w: 'handR' })); }
-  const F = { rx: 0.092, ry: 0.11, rz: 0.102, jaw: 0.32, chin: 0.05, cheek: 0.07, skin: SK, skin2: SK2, blush: 0xff8a7a, blushAmt: 0.5, ear: 0.9,
-    eye: { a: 0.37, e: 0.02, w: 0.0225, h: 0.0225, col: 0x3a2014, col2: 0x8a5a3a, tilt: 0.12, lash: 0.0034, flick: true, look: 0.03, lashCol: 0x1a0e0e },
-    brow: { col: 0x14141a, th: 0.0048, arch: 0.04, tilt: 0.02, e: 0.27 },
-    mouth: { w: 0.26, e: -0.56, smile: 0.1, smirk: 0.03, open: 0, col: 0x6a2028, lip: CORAL2 }, nose: { r: 0.0105, len: 0.009 } };
-  addHead(H, F, (hb, S) => {
-    const hc = (x, y) => mixHex(0x0e0e14, 0x2a2a38, clamp((y + 0.02) * 5));
-    hairCap(hb, F, hc, { front: 0.6, side: -0.3, back: -0.62, gx: 1.1, gy: 1.08, gz: 1.12, fp: 0.8 });
-    // angular bob: straight panels ending at the jaw, sharp fringe
-    for (let i = 0; i < 13; i++) { const az = lerp(0.95, TAU - 0.95, i / 12), sd = Math.sin(az); lock(hb, S, az, 0.4, [sd * 0.02, -0.2, Math.cos(az) * 0.02], 0.045, hc, { by: -0.01, flat: 0.35, rs: 4, pow: 0.25, off: 0.004 }); }
-    for (const [az, tp, r] of [[-0.6, [-0.02, -0.04, 0.03], 0.034], [-0.2, [0.0, -0.045, 0.035], 0.036], [0.2, [0.02, -0.04, 0.035], 0.036], [0.6, [0.03, -0.05, 0.03], 0.034], [0.95, [0.01, -0.13, 0.01], 0.035], [-0.95, [-0.01, -0.13, 0.01], 0.035]]) lock(hb, S, az, 0.8, tp, r, hc, { by: 0.0, bz: 0.02, flat: 0.35, rs: 4, pow: 0.3, off: 0.0 });
-    const pin = S(0.95, 0.45, 0.012); hb.add(new THREE.OctahedronGeometry(0.02), CORAL, { p: [pin.x, pin.y, pin.z], s: [1.6, 0.7, 0.5], r: [0, 0.9, 0.5], flat: true });
+  // wings: two bones each, five feathers a side, every one a creased kite
+  const wing = {}; for (const s of [1, -1]) { const L = s > 0 ? 'L' : 'R', r0 = v3(s * 0.06, 1.38, -0.14), e0 = v3(s * 0.34, 1.6, -0.22), nm = H.addChain('wing' + L, 'chest', [r0, e0]); wing[L] = nm; const B = H.bag('suit');
+    const kite = (a, d, l, w, c, bn) => { const n = v3(0, 0, -1), x = new V3().crossVectors(d, n).normalize(), t = a.clone().addScaledVector(d, l), m = a.clone().addScaledVector(d, l * 0.36), p = m.clone().addScaledVector(x, w).add(v3(0, 0, 0.02)), q = m.clone().addScaledVector(x, -w).add(v3(0, 0, 0.02)), t1 = m.clone().lerp(t, 0.72), p1 = p.clone().lerp(t, 0.72), q1 = q.clone().lerp(t, 0.72), W = { flat: true, mt: PA, w: bn }; B.add(sheet([a, p, m]), c, W); B.add(sheet([a, m, q]), shade(c, 0.86), W); B.add(sheet([m, p, p1, t1]), c, W); B.add(sheet([m, t1, q1, q]), shade(c, 0.86), W); B.add(sheet([t1, p1, t]), CO, W); B.add(sheet([t1, t, q1]), CO2, W); };
+    const D = (x, y, z = -0.12) => v3(s * x, y, z).normalize(); kite(r0.clone().add(v3(0, -0.04, -0.03)), D(0.55, -0.9), 0.46, 0.066, IV2, nm[0]); kite(r0.clone().lerp(e0, 0.35).add(v3(0, 0, -0.015)), D(0.72, -0.72), 0.52, 0.07, IV, nm[0]); kite(r0.clone().lerp(e0, 0.75), D(0.86, -0.42), 0.56, 0.074, IV2, nm[0]); kite(e0.clone().add(v3(0, 0, 0.012)), D(0.98, -0.06), 0.58, 0.074, IV, nm[1]); kite(e0.clone().add(v3(0, 0, 0.024)), D(0.86, 0.42), 0.56, 0.066, IV2, nm[1]); kite(e0.clone().add(v3(0, 0, 0.036)), D(0.6, 0.86), 0.44, 0.052, 0xffb8a0, nm[1]); B.add(sweep([r0, r0.clone().lerp(e0, 0.5).add(v3(0, 0.02, 0)), e0], (u) => 0.013 - 0.004 * u, 5), GO, { mt: MT.gold, w: nm[0] }); }
+  // little crane that lives on her raised hand
+  { const W = J.handR, c = v3(W.x - 0.05, W.y - 0.1, W.z + 0.05), o = v3(0, 0, 0); H.addBone('crane', 'root', o); const q = (x, y, z) => v3(x, y, z).multiplyScalar(1.25), P = [[q(0, 0, -0.05), q(0.02, 0.03, 0), q(0, -0.012, 0.05)], [q(0, 0, -0.05), q(0, -0.012, 0.05), q(-0.02, 0.03, 0)]], h = [[q(0, 0, 0.035), q(0, 0.075, 0.075), q(0, 0.018, 0.055)], [q(0, 0.075, 0.075), q(0, 0.06, 0.1), q(0, 0.066, 0.07)], [q(0, 0, -0.035), q(0, 0.066, -0.085), q(0, 0.012, -0.05)]]; for (const p of P) s2(p, IV, 'crane', { mt: [0.8, 0, 0.25, 1] }); h.forEach((p, i) => s2(p, i === 1 ? CO : IV2, 'crane', { mt: [0.8, 0, 0.25, 1] })); for (const s of [1, -1]) { const b = 'cw' + (s > 0 ? 'L' : 'R'); H.addBone(b, 'crane', v3(0, 0.028, 0)); s2([q(0, 0.025, 0.028), q(s * 0.085, 0.06, 0.0), q(0, 0.025, -0.028)], IV, b, { mt: [0.8, 0, 0.25, 1] }); s2([q(s * 0.05, 0.046, 0.011), q(s * 0.085, 0.06, 0), q(s * 0.05, 0.046, -0.011)], CO, b, { th: 0.0035, mt: [0.8, 0, 0.25, 1] }); } void c; }
+  addHead(H, { male: 0, faceLen: 0.98, faceW: 0.99, jawW: 0.86, chinW: 0.78, cheekbone: 1.05, cheek: 0.35, brow: 0.45, noseW: 0.9, noseLen: 0.86, noseProj: 0.85, noseBridge: 0.1, lipFull: 1.15, mouthW: 0.9, smile: 0.65, eyeSize: 1.42, eyeOpen: 1.12, eyeTilt: 1.1, earSize: 0.8, skin: SK, blush: 0xff8a78, blushAmt: 0.5, iris: 0x4a2814, iris2: 0xb87a4a, browCol: 0x14121a, browTh: 0.95, browArch: 0.6, lip: 0xd83a34, lash: 0x0c0a10, lashAmt: 1.3, hairRoot: 0x14131c }, (hb, S) => {
+    const hc = (x, y, z) => mixHex(0x0e0d16, 0x3a3850, sstep(-0.02, 0.13, y)); hairCap(hb, null, hc, { vol: 0.012, ridge: 0.1 });
+    // razor bob: long overlapping panels, blunt at the jaw, straight fringe
+    for (let i = 0; i < 15; i++) { const az = lerp(1.12, TAU - 1.12, i / 14), sd = Math.sin(az), f = Math.max(0, Math.cos(az)); lock(hb, S, az, 0.55, [sd * 0.026, -0.185 - 0.03 * f + (Math.cos(az) < -0.5 ? 0.035 : 0), Math.cos(az) * 0.014 + 0.012 * f], 0.034, (x, y) => (y < -0.098 ? CO : hc(x, y)), { lift: 0.022, flat: 0.32, rs: 4, pow: 0.16, n: 6 }); }
+    for (let i = 0; i < 8; i++) lock(hb, S, lerp(-0.86, 0.86, i / 7), 0.94, [0, -0.052, 0.034 - 0.012 * Math.abs(i - 3.5) / 3.5], 0.021, hc, { lift: 0.016, flat: 0.36, pow: 0.15, n: 5 });
+    // hair sticks and a paper fan pin
+    { const c = S(1.9, 0.85, 0.016), d = v3(0.7, 0.6, -0.35).normalize(); for (const o of [0, 0.4]) hb.add(sweep([c.clone().addScaledVector(d, -0.05).add(v3(0, 0, o * 0.03)), c.clone().addScaledVector(d, 0.1).add(v3(0, o * 0.05, o * 0.03))], (u) => 0.0045 - 0.0015 * u, 5, 1, { caps: true }), o ? CO : GO, { mt: MT.enamel }); for (let i = 0; i < 5; i++) { const a = lerp(-0.9, 0.9, i / 4), t = v3(Math.sin(a) * 0.5 + 0.35, Math.cos(a), 0.1).normalize(); hb.add(sheet([c, c.clone().addScaledVector(t, 0.085).add(v3(0.008, 0, 0.014)), c.clone().addScaledVector(t, 0.09), c.clone().addScaledVector(t, 0.085).add(v3(0.002, 0, -0.016))], 0.001), i % 2 ? IV : CO, { flat: true, mt: PA }); } }
   });
   stdPoses(H, {
-    idle: { hips: [-0.012, -0.01, 0], hipsR: [0, -0.1, 0.05], chest: [-0.03, 0.12, -0.03], head: [0.06, -0.2, 0.06],
-      handL: { t: [0.2, 0.99, -0.01], pole: [1.0, 1.25, -0.5], rot: [0, 0.5, 0.25] }, handR: { t: [-0.24, 1.3, 0.24], pole: [-0.8, 0.8, -0.6], rot: [0, 0, 1.5] },
-      footL: { t: [0.07, 0.088, 0.1], rot: [0, 0.45, 0] }, footR: { t: [-0.1, 0.088, -0.02], rot: [0, -0.15, 0] } },
-    fly: { spine: [-0.08, 0, 0], chest: [-0.12, 0, 0], neck: [-0.3, 0, 0], head: [-0.42, 0, 0],
-      handL: { t: [0.24, 0.9, -0.22], pole: [0.7, 1.3, 0.3], rot: [0.5, 0, -0.4] }, handR: { t: [-0.24, 0.9, -0.22], pole: [-0.7, 1.3, 0.3], rot: [0.5, 0, 0.4] },
-      footL: { t: [0.05, 0.1, -0.1], rot: [1.2, 0, 0] }, footR: { t: [-0.05, 0.13, -0.15], rot: [1.2, 0, 0] } },
-    cast: { chest: [0.06, 0, 0],
-      handL: { t: [0.3, 1.32, 0.45], pole: [0.9, 1.0, -0.4], rot: [0, 0, -1.4] }, handR: { t: [-0.3, 1.32, 0.45], pole: [-0.9, 1.0, -0.4], rot: [0, 0, 1.4] },
-      footL: { t: [0.1, 0.088, 0.06], rot: [0, 0.3, 0] }, footR: { t: [-0.1, 0.088, -0.04], rot: [0, -0.2, 0] } },
-    castFly: { spine: [-0.08, 0, 0], chest: [-0.12, 0, 0], neck: [-0.3, 0, 0], head: [-0.42, 0, 0],
-      handL: { t: [0.18, 2.05, 0.15], pole: [0.8, 1.6, -0.6], rot: [0, 0, -1.4] }, handR: { t: [-0.18, 2.05, 0.15], pole: [-0.8, 1.6, -0.6], rot: [0, 0, 1.4] },
-      footL: { t: [0.05, 0.1, -0.1], rot: [1.2, 0, 0] }, footR: { t: [-0.05, 0.13, -0.15], rot: [1.2, 0, 0] } },
+    idle: { hips: [-0.012, -0.01, 0], hipsR: [0, -0.1, 0.05], chest: [-0.04, 0.12, -0.03], head: [0.04, -0.2, 0.05], handL: { t: [0.3, 1.0, 0.06], pole: [0.8, 1.15, -0.6], rot: [0, 0, 0.5] }, handR: { t: [-0.29, 1.32, 0.24], pole: [-0.8, 0.8, -0.6], rot: [0, 0, 1.5] }, footL: { t: [0.07, 0.088, 0.1], rot: [0, 0.45, 0] }, footR: { t: [-0.1, 0.088, -0.02], rot: [0, -0.15, 0] } },
+    sig: { hips: [0, -0.05, 0], hipsR: [0, 0.2, 0], chest: [-0.06, 0.1, 0], head: [0, -0.25, 0], handL: { t: [0.52, 1.5, -0.05], pole: [0.8, 1.2, -0.6], rot: [0, 0, -0.4] }, handR: { t: [-0.34, 1.62, 0.24], pole: [-0.9, 1.1, -0.4], rot: [0, 0, 1.5] }, footL: { t: [0.1, 0.088, 0.16], rot: [0, 0.4, 0] }, footR: { t: [-0.13, 0.11, -0.2], rot: [0.5, -0.4, 0] } },
+    fly: POSE.swept(0.24), cast: { ...POSE.push(0.32, 1.34) }, castFly: POSE.cfBoth(),
   });
-  const e = new E(0, 0, 0, 'YXZ');
+  const e = new E(0, 0, 0, 'YXZ'), hp = v3(0, 0, 0);
   return assemble(H, {
-    glow: GLOW, glowBase: 0.8, gloveColor: 0xffd2b8, suitRough: 0.7, trimMetal: 0.0, trimRough: 0.78, trimSide: THREE.DoubleSide,
-    extraMats: { wing: stdMat({ roughness: 0.8, side: THREE.DoubleSide, flatShading: true }) },
-    overlay(t, dt, st) {
-      const f = st.fly, k = st.cast;
-      for (const [L, s] of [['L', 1], ['R', -1]]) {
-        const b0 = H.bones[wings[L][0]], b1 = H.bones[wings[L][1]];
-        const flap = Math.sin(t * (1.2 + 4 * f + 5 * k)) * (0.06 + 0.25 * f + 0.2 * k);
-        e.set(0.25 * (1 - f) - 0.15 * f, s * (0.55 * (1 - f) * (1 - k) - 0.15 * f), s * (-0.25 * f - 0.3 * k + flap)); b0.quaternion.setFromEuler(e);
-        e.set(0, s * (0.5 * (1 - f) * (1 - k)), s * (flap * 0.8 - 0.1 * f)); b1.quaternion.setFromEuler(e);
-      }
+    id: 'fold', gloveColor: CO, glowBase: 0.8, sheen: 0xffc0b0, sheenAmt: 0.14, knit: 1.2,
+    paint(P) {
+      P.base('TAL', CH, { c2: CH2, r: 0.66 });
+      // crossed kimono lapels in thick paper stock
+      P.fill('F', [[-0.075, 1.52], [-0.2, 1.42], [-0.12, 1.2], [0.05, 1.06], [0.1, 1.1], [-0.02, 1.26]], { c: IV2, r: 0.85, h: 10, edge: true, sym: false }); P.line('F', [[-0.075, 1.52], [-0.02, 1.26], [0.1, 1.1]], 0.014, { c: CO2, r: 0.55, h: 16, sym: false }); P.fill('F', [[0.075, 1.52], [0.2, 1.42], [0.12, 1.2], [-0.05, 1.06], [-0.1, 1.1], [0.02, 1.26]], { c: IV, r: 0.85, h: 20, edge: true, sym: false }); P.line('F', [[0.075, 1.52], [0.02, 1.26], [-0.1, 1.1]], 0.014, { c: CO, r: 0.55, h: 28, sym: false });
+      P.fill('B', [[0, 1.52], [0.2, 1.44], [0.2, 1.36], [0, 1.24]], { c: IV, r: 0.85, h: 10, edge: true }); P.line('B', [[0.2, 1.36], [0, 1.24]], 0.01, { c: CO, r: 0.5, h: 16 });
+      P.tailor({ st: 0x6a6880, dark: 0, a: 0.7 });
+      // asanoha star lattice printed on the leggings and sleeves
+      const lat = (ch, u, a, du, da) => { for (const q of [0, 1, 2]) { const t = q * PI / 3; P.line(ch, [[u - Math.cos(t) * du, a - Math.sin(t) * da], [u + Math.cos(t) * du, a + Math.sin(t) * da]], 0.0016, { c: 0x8a86a8, r: 0.5, a: 0.75 }); } }; for (let i = 0; i < 9; i++) for (let j = 0; j < 8; j++) lat('L', 0.08 + i * 0.05, -2.8 + j * 0.75 + (i % 2) * 0.375, 0.03, 0.38); for (let i = 0; i < 7; i++) for (let j = 0; j < 6; j++) lat('A', 0.1 + i * 0.06, -2.8 + j + (i % 2) * 0.5, 0.034, 0.5);
+      P.band('L', 0.57, 1.01, { c: IV, r: 0.6, h: 0 }); P.neckSkin(H.F, 1.47);
     },
+    face(P, m) { for (const s of [1, -1]) P.line('H', [[s * (m.eyeX + 0.014 * m.es), 0.004], [s * (m.eyeX + 0.021 * m.es), 0.0125]], 0.0042, { c: CO, r: 0.45, sm: true }); P.line('H', [[0, 0.033], [0, 0.043]], 0.005, { c: CO, r: 0.45 }); },
+    overlay(t, dt, st) { const f = st.fly, k = Math.max(st.cast, st.sig); for (const [L, s] of [['L', 1], ['R', -1]]) { const b0 = H.bones[wing[L][0]], b1 = H.bones[wing[L][1]], fl = Math.sin(t * (1.2 + 4 * f + 4 * st.cast)) * (0.05 + 0.25 * f + 0.2 * st.cast), open = Math.max(f, k); e.set(0.12 * (1 - f), s * lerp(0.35, 0.05, open), s * (lerp(-0.12, 0.05, open) + fl)); b0.quaternion.setFromEuler(e); e.set(0, s * lerp(0.3, 0, open), s * (lerp(-0.34, 0, open) + fl * 0.8)); b1.quaternion.setFromEuler(e); } },
+    update(dt, t, st, k) { const B = H.bones; B.handR.updateWorldMatrix(true, false); hp.setFromMatrixPosition(B.handR.matrixWorld); H.root.worldToLocal(hp); const a = t * 1.7, o = Math.max(st.air, k, st.sig); hp.y += 0.13 + 0.012 * Math.sin(t * 2.3); B.crane.position.set(lerp(hp.x + 0.03, Math.cos(a) * 0.6, o), lerp(hp.y, 1.6 + 0.15 * Math.sin(a * 0.8), o), lerp(hp.z + 0.02, Math.sin(a) * 0.6, o)); B.crane.rotation.y = lerp(0.6, -a, o); const w = Math.sin(t * (3 + 11 * o)) * (0.25 + 0.5 * o); B.cwL.rotation.z = w; B.cwR.rotation.z = -w; },
   });
 }
 
-// ================================================================= 6. TINKER (Tinker Red)
+// ================================================================= TINKER RED: garage genius
 function buildTinker() {
-  const BURG = 0x8a1a2c, BURG2 = 0x5d0f1d, LEATH = 0x5b3320, LEATH2 = 0x86522c, BRASS = 0xd19a3c, BRASS2 = 0xf2c660, BRASS3 = 0x9a6a1c, CYAN = 0x7ff3ff;
-  const SK = 0xf4c6a2, SK2 = 0xd99a76;
-  const H = makeHero({ build: 'f', scale: 0.95, sw: 0.172, hw: 0.09 });
-  buildBody(H, {
-    skin: SK, glove: BRASS, palm: LEATH, sole: 0x22140a, curl: 0.85,
-    suit(x, y, z, part, nx, ny, nz) {
-      const ax = Math.abs(x);
-      if (part === 'neck') return mixHex(SK, SK2, sstep(1.56, 1.46, y) * 0.4);
-      if (part === 'arm' && y < 1.12) return mixHex(SK, SK2, clamp(-nz) * 0.5);
-      let c = mixHex(BURG, BURG2, clamp(-nz * 0.5 + 0.1) * 0.6 + sstep(1.0, 0.6, y) * 0.15);
-      if (part === 'torso' && z > 0 && ax < 0.012 && y > 1.0 && y < 1.44) c = BRASS3; // zipper
-      if (part === 'leg' && ax > 0.15 && y > 0.6 && y < 0.8) c = mixHex(BURG2, LEATH, 0.4); // thigh pocket
-      return c;
-    },
-    boot(x, y, z) { return z > 0.11 && y < 0.1 ? BRASS : mixHex(LEATH, 0x3a1f10, sstep(0.3, 0.05, y) * 0.6); },
-  });
-  const T = H.bag('trim'); T.w = torsoW;
-  T.add(torsoBand(H, 0.97, 1.02, 0.012, LEATH), LEATH, { w: torsoW });
-  { const b = torsoPt(H, 0.995, 0, 0.022); T.add(sboxG(0.05, 0.036, 0.012, 4, 10), BRASS, { p: [b.x, b.y, b.z], w: torsoW }); blob(T, [b.x, b.y, b.z + 0.007], [0.01, 0.01, 0.006], BRASS2, 8, 5, { w: torsoW }); }
-  for (const s of [-1, 1]) { const p = torsoPt(H, 0.96, s * 1.15, 0.03); T.add(sboxG(0.06, 0.075, 0.045, 3, 10), (x, y) => (y > p.y + 0.026 ? LEATH2 : LEATH), { p: [p.x, p.y, p.z], r: [0, s * 1.15, 0], w: (x, y) => [['hips', 1]] }); }
-  // harness: shoulder straps front & back + chest strap with brass buckles
-  for (const s of [-1, 1]) { torsoLine(H, T, [[1.45, s * 0.55], [1.3, s * 0.38], [1.1, s * 0.4], [1.0, s * 0.45]], 0.013, LEATH, 18, 0.01); torsoLine(H, T, [[1.45, s * 2.6], [1.28, s * 2.75], [1.1, s * 2.75], [1.0, s * 2.7]], 0.013, LEATH, 18, 0.01); }
-  torsoLine(H, T, [[1.27, -1.3], [1.29, -0.6], [1.3, 0], [1.29, 0.6], [1.27, 1.3]], 0.011, LEATH2, 18, 0.016);
-  for (const s of [-1, 1]) { const b = torsoPt(H, 1.29, s * 0.38, 0.026); T.add(new THREE.TorusGeometry(0.014, 0.004, 5, 12), BRASS, { p: [b.x, b.y, b.z], s: [1, 1, 0.6], w: torsoW }); }
-  for (const L of ['L', 'R']) {
-    limbSleeve(H, T, 'arm' + L, 0.42, 0.5, 0.012, (x, y) => mixHex(BURG, BURG2, 0.3), 12, 2); // rolled sleeve
-    limbSleeve(H, T, 'arm' + L, 0.8, 0.99, (t) => 0.008 + 0.016 * t, (x, y, z) => mixHex(BRASS, BRASS3, 0.5 + 0.5 * Math.sin(y * 160)), 12, 4);
-    limbSleeve(H, T, 'leg' + L, 0.47, 0.57, 0.014, (x, y, z) => (z > 0 ? LEATH2 : LEATH), 12, 3);
-    limbSleeve(H, T, 'leg' + L, 0.64, 0.68, 0.022, BRASS, 12, 1);
-    { const s = L === 'L' ? 1 : -1, k = H.J['shin' + L]; blob(T, [k.x, k.y + 0.004, k.z + 0.06], [0.012, 0.012, 0.008], BRASS2, 8, 5, { w: (x, y, z) => [['shin' + L, 0.5], ['thigh' + L, 0.5]] }); }
-  }
-  const G = H.bag('glow');
-  for (const L of ['L', 'R']) limbLine(H, G, 'leg' + L, 0.1, 0.44, OUT, 0.0038, CYAN, 10);
-  // jetpack (rigid on the chest bone) + flames
-  const jp = new Bag(), jc = torsoPt(H, 1.26, Math.PI, 0.09).sub(H.rest.chest);
-  jp.add(sboxG(0.25, 0.3, 0.12, 3, 12), (x, y, z) => mixHex(BURG, BURG2, clamp(-y * 3 + 0.4)), { p: [0, 0, 0] });
-  for (const y of [-0.08, 0.08]) jp.add(new THREE.TorusGeometry(0.1, 0.008, 4, 18), BRASS, { p: [0, y, 0], r: [Math.PI / 2, 0, 0], s: [1.25, 0.6, 1] });
-  for (const s of [-1, 1]) {
-    jp.add(new THREE.CylinderGeometry(0.05, 0.055, 0.3, 12), (x, y) => mixHex(BRASS2, BRASS3, clamp(-y * 3 + 0.5)), { p: [s * 0.13, -0.03, -0.04] });
-    jp.add(new THREE.SphereGeometry(0.05, 12, 4, 0, TAU, 0, Math.PI / 2), BRASS2, { p: [s * 0.13, 0.12, -0.04] });
-    jp.add(new THREE.CylinderGeometry(0.045, 0.062, 0.07, 12, 1, true), 0x3a3a40, { p: [s * 0.13, -0.21, -0.04] });
-    jp.add(new THREE.TorusGeometry(0.052, 0.008, 4, 12), BRASS, { p: [s * 0.13, -0.18, -0.04], r: [Math.PI / 2, 0, 0] });
-    jp.add(plate([[0, 0], [0.06, -0.02], [0.07, -0.12], [0, -0.1]], 0.01), BURG, { p: [s * 0.18, -0.02, -0.04], r: [0, s > 0 ? 0 : Math.PI, 0] });
-  }
-  jp.add(new THREE.CylinderGeometry(0.02, 0.02, 0.012, 14), CYAN, { p: [0, 0.03, -0.065], r: [Math.PI / 2, 0, 0] });
-  const jpM = new THREE.Mesh(jp.build(), stdMat({ roughness: 0.3, metalness: 0.55 })); jpM.userData.mat = 'brass';
-  const fl = new Bag();
-  for (const s of [-1, 1]) { fl.add(new THREE.ConeGeometry(0.042, 0.3, 12, 1, true), (x, y) => mixHex(0xffffff, CYAN, clamp(-y * 3 + 0.4)), { p: [s * 0.13, -0.38, -0.04], r: [Math.PI, 0, 0] }); }
-  const flMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-  const flM = new THREE.Mesh(fl.build(), flMat);
-  const jg = new THREE.Group(); jg.position.copy(jc); jg.add(jpM, flM); H.bones.chest.add(jg);
-  const F = { rx: 0.094, ry: 0.11, rz: 0.104, jaw: 0.26, chin: 0.05, cheek: 0.09, skin: SK, skin2: SK2, blush: 0xff8070, blushAmt: 0.55, ear: 0.95, freckles: 0xb8704a,
-    eye: { a: 0.37, e: 0.02, w: 0.023, h: 0.025, col: 0x2a7a3a, col2: 0x9ae07a, tilt: 0.04, lash: 0.003, look: 0.04 },
-    brow: { col: 0xa8381a, th: 0.0058, arch: 0.06, tilt: -0.03, e: 0.28 },
-    mouth: { w: 0.3, e: -0.55, smile: 0.16, smirk: 0.05, open: 0.06, col: 0x6a2028, lip: 0xd8645a }, nose: { r: 0.011, len: 0.01 } };
-  addHead(H, F, (hb, S) => {
-    const hc = (x, y) => mixHex(0xa8301a, 0xff7a3a, clamp((y + 0.03) * 6));
-    hairCap(hb, F, hc, { front: 0.45, side: 0.0, back: -0.55, gx: 1.08, gy: 1.08, gz: 1.09 });
-    for (const s of [-1, 1]) { const b = S(s * 1.05, 0.95, 0.04); blob(hb, [b.x, b.y, b.z], [0.06, 0.055, 0.058], hc, 12, 8); for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; blob(hb, [b.x + Math.sin(a) * 0.035, b.y + Math.cos(a) * 0.03, b.z + 0.01], [0.03, 0.028, 0.03], hc, 7, 5); } }
-    for (const [az, tp, r] of [[-0.5, [-0.03, -0.07, 0.04], 0.034], [-0.15, [-0.01, -0.08, 0.045], 0.036], [0.2, [0.02, -0.07, 0.045], 0.036], [0.55, [0.04, -0.06, 0.03], 0.032]]) lock(hb, S, az, 0.7, tp, r, hc, { by: 0.02, bz: 0.02, flat: 0.5, off: -0.008 });
-    for (const s of [-1, 1]) lock(hb, S, s * 1.35, 0.2, [s * 0.01, -0.12, 0.02], 0.03, hc, { by: 0.0, flat: 0.5, off: -0.004 });
-    // goggles pushed up on the forehead + strap
-    const strap = []; for (let i = 0; i <= 24; i++) { const a = -Math.PI + i / 24 * TAU; strap.push(S(a, 0.62 - 0.12 * Math.cos(a) * 0, 0.014)); }
-    hb.add(sweep(strap, 0.008, 5, 0.45), LEATH);
-    for (const s of [-1, 1]) { const g = S(s * 0.3, 0.66, 0.03), n = v3(g.x * 0.3, 0.7, 1).normalize();
-      const m = new M4().compose(g, new Q().setFromUnitVectors(v3(0, 0, 1), n), v3(1, 1, 1));
-      hb.add(new THREE.TorusGeometry(0.03, 0.009, 6, 16), BRASS, { m });
-      hb.add(new THREE.CylinderGeometry(0.03, 0.03, 0.01, 18), (x, y) => mixHex(CYAN, 0xffffff, 0.3), { m: m.clone().multiply(new M4().makeRotationX(Math.PI / 2)) }); }
+  const RD = 0xc8242e, RD2 = 0x7a0f1c, LE = 0x6a3d22, LE2 = 0x9c6434, BR = 0xe0a03a, BR2 = 0xffcf6a, CR = 0xf0e2c4, CY = 0x6af0ff, SK = 0xf0bc96, LM = [0.52, 0, 0, 2];
+  const H = makeHero({ build: 'f', scale: 0.95, sw: 0.174, hw: 0.092 });
+  buildBody(H, { glove: LE, palm: 0x3a2010, sole: 0x1a0f08, boot: LE, toe: BR, toeMt: MT.brass, bootMt: LM, gloveMt: LM, curl: 0.75, handScale: 1.1, bootW: 1.18, soleH: 0.034 });
+  const T = H.bag('suit'), J = H.J;
+  // tool belt with real kit in it
+  sleeve(H, T, 'torso', 0.955, 1.0, 0.014, LE, { mt: LM }); { const b = frontPt(H, 0, 0.978, 0.022); T.add(sboxG(0.062, 0.046, 0.014, 5, 8), BR, { p: [b.x, b.y, b.z], mt: MT.brass, w: 'hips' }); T.add(sboxG(0.036, 0.024, 0.016, 5, 8), LE, { p: [b.x, b.y, b.z + 0.002], mt: LM, w: 'hips' }); T.add(sboxG(0.006, 0.03, 0.02, 4, 5), BR2, { p: [b.x - 0.004, b.y, b.z + 0.003], mt: MT.gold, w: 'hips' }); }
+  for (const [a, w0, h] of [[1.1, 0.07, 0.09], [-1.1, 0.07, 0.09], [2.0, 0.055, 0.07], [-2.0, 0.055, 0.07]]) { const p = torsoPt(H, 0.945, a, 0.036), ry = a, W = 'hips'; T.add(sboxG(w0, h, 0.044, 4, 8), LE2, { p: [p.x, p.y, p.z], r: [0, ry, 0], mt: LM, w: W }); T.add(sboxG(w0 * 1.06, h * 0.4, 0.05, 4, 8), LE, { p: [p.x, p.y + h * 0.33, p.z], r: [0, ry, 0], mt: LM, w: W }); const q = torsoPt(H, 0.945, a, 0.064); blob(T, [q.x, p.y + h * 0.2, q.z], [0.007, 0.007, 0.007], BR2, 6, 4, { mt: MT.gold, w: W }); }
+  { const p = torsoPt(H, 0.98, 1.1, 0.036); limb(T, v3(p.x - 0.012, p.y, p.z), v3(p.x - 0.016, p.y + 0.075, p.z - 0.004), 0.007, 0.007, 0xd8dce4, { seg: 6, mt: MT.steel, w: 'hips' }); T.add(plate([[-0.006, 0], [-0.018, 0.016], [-0.014, 0.034], [-0.006, 0.022], [0.006, 0.022], [0.014, 0.034], [0.018, 0.016], [0.006, 0]], 0.008, 0.001), 0xd8dce4, { p: [p.x - 0.016, p.y + 0.07, p.z - 0.004], r: [0, 1.1, 0.05], mt: MT.steel, w: 'hips' }); limb(T, v3(p.x + 0.012, p.y, p.z - 0.02), v3(p.x + 0.014, p.y + 0.06, p.z - 0.022), 0.01, 0.011, 0xffb01a, { seg: 7, mt: MT.enamel, w: 'hips' }); }
+  // harness + arc reactor made from a kettle
+  for (const s of [-1, 1]) { strap(H, T, [[s * 0.1, 1.45], [s * 0.088, 1.34], [s * 0.076, 1.2], [s * 0.085, 1.0]], 0.0165, LE, { mt: LM, flat: 0.32, off: 0.007 }); strap(H, T, [[s * 0.1, 1.44], [s * 0.07, 1.3], [s * 0.06, 1.15], [s * 0.08, 1.0]], 0.0165, LE, { mt: LM, flat: 0.32, off: 0.007, back: true }); for (const y of [1.4, 1.12]) { const b = frontPt(H, s * (y > 1.3 ? 0.094 : 0.078), y, 0.014); T.add(torusG(0.018, 0.0045, 4, 10), BR, { p: [b.x, b.y, b.z], s: [1, 0.75, 0.7], mt: MT.brass, w: 'chest' }); } }
+  { const g = (R, r, n) => { const p = []; for (let i = 0; i < n; i++) for (const [q, rr] of [[0, r], [0.2, R], [0.5, R], [0.7, r]]) { const a = (i + q) / n * TAU; p.push([Math.sin(a) * rr, Math.cos(a) * rr]); } return p; }; badge(H, T, g(0.066, 0.056, 10), 0, 1.3, 0.014, 0.012, 0.002, BR, MT.brass); const c = frontPt(H, 0, 1.3, 0.036); T.add(torusG(0.039, 0.008, 6, 18), BR2, { p: [c.x, c.y, c.z], mt: MT.gold, w: 'chest' }); blob(T, [c.x, c.y, c.z - 0.004], [0.036, 0.036, 0.014], CY, 14, 7, { mt: [0.15, 0, 1.1, 0], w: 'chest' }); for (let i = 0; i < 3; i++) T.add(sboxG(0.074, 0.0055, 0.006, 4, 4), BR, { p: [c.x, c.y, c.z + 0.01], r: [0, 0, i * PI / 3], mt: MT.brass, w: 'chest' }); }
+  for (const L of ['L', 'R']) { sleeve(H, T, 'arm' + L, 0.4, 0.485, 0.016, CR, { mt: MT.cloth, nv: 2 });
+    sleeve(H, T, 'leg' + L, 0.66, 0.98, 0.012, LE, { nv: 3, mt: LM }); for (const u of [0.655, 0.74]) sleeve(H, T, 'leg' + L, u, u + 0.03, 0.02, u < 0.7 ? CR : LE2, { mt: u < 0.7 ? MT.cloth : LM }); { const p = surfPt(H, 'leg' + L, 0.755, F2, 0.024); T.add(sboxG(0.026, 0.026, 0.008, 5, 6), BR, { p: [p.x, p.y, p.z], mt: MT.brass, w: 'shin' + L }); }
+    patch(H, T, 'leg' + L, (s, t) => [lerp(0.42, 0.57, t), F2 + lerp(-0.95, 0.95, s) * (1 - 0.7 * Math.abs(t - 0.5))], 0.022, LE2, { nu: 6, nv: 4, mt: LM }); { const p = surfPt(H, 'leg' + L, 0.495, F2, 0.022); for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; blob(T, [p.x + Math.sin(a) * 0.03, p.y + Math.cos(a) * 0.036, p.z - 0.005], [0.0055, 0.0055, 0.0055], BR2, 6, 4, { mt: MT.gold, w: (x, y, z) => legW(L, 0.5) }); } } }
+  sleeve(H, T, 'arm' + 'L', 0.84, 0.98, (t) => 0.012 + 0.012 * (1 - t), LE2, { mt: LM, nv: 2 });
+  // THE GAUNTLET: a huge brass power arm on her right, pistons, gauge and all
+  { const e0 = J.foreR, w0 = J.handR, W = 'foreR', HW = 'handR', at = (u) => e0.clone().lerp(w0, u), d = w0.clone().sub(e0).normalize(), q = new Q().setFromUnitVectors(v3(0, 1, 0), d.clone().negate()), ring = (u, r, h, c, mt, r2) => T.add(new THREE.CylinderGeometry(r, r2 || r, h, 16, 1, false), c, { m: new M4().compose(at(u), q, v3(1, 1, 1)), mt, w: W });
+    ring(0.16, 0.069, 0.03, BR, MT.brass); ring(0.5, 0.07, 0.15, RD, MT.enamel, 0.082); ring(0.86, 0.09, 0.035, BR, MT.brass); ring(0.78, 0.086, 0.018, 0x3a3438, MT.dark); ring(1.0, 0.075, 0.05, 0x3a3438, MT.dark, 0.082);
+    for (let i = 0; i < 4; i++) { const a = i / 4 * TAU + 0.4, o = v3(Math.cos(a), 0, Math.sin(a)).applyQuaternion(q); limb(T, at(0.18).addScaledVector(o, 0.079), at(0.84).addScaledVector(o, 0.095), 0.0085, 0.0085, 0xd8dce4, { seg: 6, caps: 'none', mt: MT.steel, w: W }); limb(T, at(0.2).addScaledVector(o, 0.079), at(0.5).addScaledVector(o, 0.088), 0.013, 0.013, BR, { seg: 7, caps: 'none', mt: MT.brass, w: W }); }
+    { const o = v3(-1, 0, 0.35).normalize(), p = at(0.52).addScaledVector(o, 0.084), m = new M4().compose(p, new Q().setFromUnitVectors(v3(0, 1, 0), o), v3(1, 1, 1)); T.add(new THREE.CylinderGeometry(0.034, 0.036, 0.018, 16), BR2, { m, mt: MT.gold, w: W }); T.add(new THREE.CylinderGeometry(0.027, 0.027, 0.02, 14), CY, { m, mt: [0.15, 0, 0.9, 0], w: W }); }
+    const K = w0.clone().add(v3(0, -0.075, 0.004)); T.add(sboxG(0.12, 0.13, 0.145, 4, 10), BR, { p: [K.x, K.y, K.z], mt: MT.brass, w: HW }); T.add(sboxG(0.128, 0.05, 0.12, 4, 8), RD, { p: [K.x, K.y + 0.012, K.z], mt: MT.enamel, w: HW });
+    for (let i = 0; i < 4; i++) { const z = K.z + lerp(-0.055, 0.055, i / 3); T.add(sboxG(0.05, 0.06, 0.032, 4, 6), BR2, { p: [K.x - 0.022, K.y - 0.082, z], mt: MT.brass, w: HW }); T.add(sboxG(0.056, 0.036, 0.03, 4, 6), 0x4a4448, { p: [K.x + 0.022, K.y - 0.102, z], r: [0, 0, 0.6], mt: MT.dark, w: HW }); } T.add(sboxG(0.036, 0.07, 0.036, 4, 6), BR, { p: [K.x + 0.05, K.y - 0.018, K.z + 0.084], r: [0.5, 0, 0.4], mt: MT.brass, w: HW }); }
+  // jetpack: twin copper boilers, fins, pressure dome
+  { const c = backPt(H, 0, 1.27, 0.085), W = 'chest'; T.add(sboxG(0.2, 0.28, 0.1, 4, 10), RD, { p: [c.x, c.y, c.z], mt: MT.enamel, w: W }); T.add(sboxG(0.12, 0.16, 0.12, 4, 8), RD2, { p: [c.x, c.y + 0.02, c.z - 0.006], mt: MT.enamel, w: W });
+    for (const s of [-1, 1]) { const x = c.x + s * 0.13, z = c.z - 0.03; T.add(new THREE.CylinderGeometry(0.058, 0.058, 0.27, 14, 1, true), BR, { p: [x, c.y, z], mt: MT.brass, w: W }); T.add(new THREE.SphereGeometry(0.058, 14, 4, 0, TAU, 0, F2), BR2, { p: [x, c.y + 0.135, z], mt: MT.gold, w: W }); for (const y of [-0.12, 0, 0.12]) T.add(torusG(0.06, 0.0075, 4, 14), y ? 0x8a4a22 : BR2, { p: [x, c.y + y, z], r: [F2, 0, 0], mt: MT.brass, w: W }); T.add(new THREE.CylinderGeometry(0.036, 0.066, 0.075, 14, 1, false), 0x3a3438, { p: [x, c.y - 0.17, z], mt: MT.dark, w: W }); T.add(new THREE.CylinderGeometry(0.05, 0.05, 0.004, 12), 0x9af4ff, { p: [x, c.y - 0.208, z], mt: MT.glow, w: W }); T.add(plate([[0, 0.07], [s * 0.1, -0.05], [s * 0.115, -0.15], [s * 0.05, -0.12], [0, -0.13]], 0.01, 0.003), RD, { p: [x + s * 0.045, c.y - 0.01, z], mt: MT.enamel, w: W }); }
+    T.add(torusG(0.034, 0.007, 5, 14), BR, { p: [c.x, c.y + 0.04, c.z - 0.066], mt: MT.brass, w: W }); blob(T, [c.x, c.y + 0.04, c.z - 0.064], [0.03, 0.03, 0.012], CY, 10, 6, { mt: [0.2, 0, 0.9, 0], w: W }); T.add(sweep(curvePts([v3(c.x - 0.1, c.y + 0.15, c.z), v3(c.x - 0.05, c.y + 0.21, c.z - 0.01), v3(c.x + 0.05, c.y + 0.21, c.z - 0.01), v3(c.x + 0.1, c.y + 0.15, c.z)], 8), 0.01, 5), 0x8a4a22, { mt: MT.brass, w: W });
+    H.jet = v3(c.x, c.y - 0.2, c.z - 0.03).sub(H.rest.chest); }
+  const fm = flameMat(0xffffff, 0x6af0ff, 0x1a5aff), fl = cardsMesh([-1, 1].flatMap((s) => [0, 1, 2].map((i) => [s * 0.13, 0, 0, 0.13, 0.5, i / 3 * PI, 0, 0])), fm); fl.position.copy(H.jet); fl.rotation.x = PI; fl.visible = false; H.bones.chest.add(fl);
+  addHead(H, { male: 0, faceLen: 0.95, faceW: 1.03, jawW: 0.92, chinW: 0.82, cheek: 0.6, cheekbone: 1.0, brow: 0.5, noseW: 0.95, noseLen: 0.82, noseProj: 1.05, noseBridge: 0.1, lipFull: 1.0, mouthW: 1.15, smile: 1.25, open: 0.28, teeth: true, eyeSize: 1.52, eyeOpen: 1.38, eyeTilt: 0.3, earSize: 1.0, browUp: 0.3, skin: SK, blush: 0xff7a66, blushAmt: 0.65, iris: 0x2a8a3a, iris2: 0xb8f08a, browCol: 0xb0401a, browTh: 1.15, browArch: 1.0, lip: 0xd0605a, lash: 0x3a1608, lashAmt: 0.9, freckles: 0xb8683e, hairRoot: 0xc84418 }, (hb, S) => {
+    const hc = (x, y, z) => mixHex(0x9c2a0c, 0xff8438, sstep(-0.06, 0.13, y)); hairCap(hb, null, hc, { vol: 0.01 });
+    // two wild puffs of curls and a scruffy fringe
+    for (const s of [-1, 1]) { const b = S(s * 1.5, 0.95, 0.05); blob(hb, [b.x, b.y, b.z], [0.055, 0.053, 0.055], 0xb83a12, 8, 6, { mt: MT.hair }); const N = BUILD.lod ? 10 : 16; for (let i = 0; i < N; i++) { const u = 1 - (i + 0.5) / N * 2, a = i * 2.4, r = Math.sqrt(1 - u * u), n = v3(Math.cos(a) * r, u, Math.sin(a) * r), p = b.clone().addScaledVector(n, 0.046), q = 0.021 + 0.007 * hash2(i, 8); hb.add(torusG(q * 0.62, q * 0.45, 4, 7), hc, { m: new M4().compose(p, new Q().setFromUnitVectors(v3(0, 0, 1), n), v3(1, 1, 1.2)), mt: MT.hair }); } hb.add(torusG(0.024, 0.0085, 5, 12), CY, { m: new M4().compose(S(s * 1.42, 0.92, 0.006), new Q().setFromUnitVectors(v3(0, 0, 1), S(s * 1.42, 0.92, 0).normalize()), v3(1, 1, 1)), mt: MT.rubber }); }
+    for (const [az, x, y, z, r] of [[-0.62, -0.03, -0.045, 0.014, 0.022], [-0.32, -0.024, -0.046, 0.024, 0.024], [0, 0.012, -0.05, 0.028, 0.024], [0.3, 0.03, -0.04, 0.022, 0.023], [0.6, 0.034, -0.042, 0.012, 0.021]]) lock(hb, S, az, 0.74, [x, y, z], r, hc, { lift: 0.018, by: 0.008, flat: 0.45, pow: 0.55 }); for (const s of [-1, 1]) lock(hb, S, s * 1.2, 0.35, [s * 0.008, -0.1, 0.016], 0.012, hc, { lift: 0.01, flat: 0.5, pow: 0.6 });
+    // brass welding goggles, one lens flipped
+    const bd = Array.from({ length: 23 }, (_, i) => { const a = -PI + i / 22 * TAU; return S(a, 0.6 - 0.14 * Math.abs(a) / PI, 0.02); }); hb.add(sweep(bd, 0.011, 5, 0.35, { ref: v3(0, 1, 0) }), LE, { mt: LM }); for (const s of [-1, 1]) { const c = S(s * 0.34, 0.62, 0.034), n = c.clone().normalize().add(v3(0, -0.15, 0.3)).normalize(), q = new Q().setFromUnitVectors(v3(0, 1, 0), n), m = new M4().compose(c, q, v3(1, 1, 1)); hb.add(new THREE.CylinderGeometry(0.029, 0.034, 0.024, 14, 1, true), BR, { m, mt: MT.brass }); hb.add(torusG(0.03, 0.006, 5, 16), BR2, { m: new M4().compose(c.clone().addScaledVector(n, 0.012), new Q().setFromUnitVectors(v3(0, 0, 1), n), v3(1, 1, 1)), mt: MT.gold }); hb.add(sphG(12, 6), s > 0 ? 0x3ad0e8 : 0xff9a2a, { m: new M4().compose(c.clone().addScaledVector(n, 0.004), new Q().setFromUnitVectors(v3(0, 0, 1), n), v3(0.028, 0.028, 0.011)), mt: [0.05, 0.3, 0.3, 3] }); }
   });
   stdPoses(H, {
-    idle: { hips: [0.014, -0.012, 0], hipsR: [0, 0.12, -0.05], chest: [-0.04, -0.1, 0.04], head: [0.04, 0.15, 0.12],
-      handL: { t: [0.2, 0.99, 0.0], pole: [1.0, 1.25, -0.5], rot: [0, 0.5, 0.25] }, handR: { t: [-0.2, 1.0, 0.05], pole: [-1.0, 1.2, -0.6], rot: [0, -0.5, -0.25] },
-      footL: { t: [0.15, 0.088, 0.0], rot: [0, 0.25, 0] }, footR: { t: [-0.08, 0.088, 0.1], rot: [0, -0.55, 0] } },
-    fly: { spine: [-0.06, 0, 0], chest: [-0.1, 0, 0], neck: [-0.3, 0, 0], head: [-0.42, 0, 0],
-      handL: { t: [0.1, 2.02, 0.24], pole: [0.8, 1.6, -0.6], rot: [0, 0, 0] }, handR: { t: [-0.1, 2.02, 0.24], pole: [-0.8, 1.6, -0.6], rot: [0, 0, 0] },
-      footL: { t: [0.07, 0.12, -0.12], rot: [1.1, 0, 0] }, footR: { t: [-0.07, 0.3, -0.26], rot: [1.0, 0, 0] } },
-    cast: { chest: [0, 0.25, 0], head: [0, -0.18, 0],
-      handR: { t: [-0.08, 1.36, 0.6], pole: [-0.9, 1.0, -0.2], rot: [0, 0, 0] }, handL: { t: [-0.04, 1.27, 0.4], pole: [0.8, 0.9, -0.3], rot: [0, 0, -1.3] },
-      footL: { t: [0.15, 0.088, 0.12], rot: [0, 0.2, 0] }, footR: { t: [-0.15, 0.088, -0.1], rot: [0, -0.4, 0] } },
-    castFly: { spine: [-0.06, 0, 0], chest: [-0.1, 0, 0], neck: [-0.3, 0, 0], head: [-0.42, 0, 0],
-      handR: { t: [-0.06, 2.18, 0.12], pole: [-0.8, 1.6, -0.6] }, handL: { t: [0.06, 2.0, 0.2], pole: [0.8, 1.6, -0.6] },
-      footL: { t: [0.07, 0.12, -0.12], rot: [1.1, 0, 0] }, footR: { t: [-0.07, 0.3, -0.26], rot: [1.0, 0, 0] } },
+    idle: { hips: [0.014, -0.012, 0], hipsR: [0, 0.12, -0.05], chest: [-0.04, -0.1, 0.04], head: [0.04, 0.12, 0.1], handL: HIP(1, 0.215, 0.99), handR: { t: [-0.36, 1.12, 0.14], pole: [-0.9, 1.0, -0.6], rot: [0, 0, -0.3] }, footL: { t: [0.15, 0.088, 0], rot: [0, 0.25, 0] }, footR: { t: [-0.1, 0.088, 0.1], rot: [0, -0.45, 0] } },
+    sig: { hips: [0, -0.02, 0], chest: [-0.08, 0.15, 0], head: [-0.02, -0.25, 0.08], handR: { t: [-0.42, 1.72, 0.14], pole: [-1, 1.25, -0.3], rot: [0, 0.5, 0] }, handL: HIP(1, 0.215, 0.99), footL: { t: [0.17, 0.088, 0.03], rot: [0, 0.3, 0] }, footR: { t: [-0.15, 0.088, 0.03], rot: [0, -0.35, 0] } },
+    fly: POSE.fist(0.1), cast: POSE.punch(), castFly: POSE.cfPunch(),
   });
   return assemble(H, {
-    glow: CYAN, glowBase: 0.9, gloveColor: 0xffb13b, suitRough: 0.58, trimMetal: 0.5, trimRough: 0.38,
-    update(dt, t, st, k) {
-      const thr = Math.max(st.air * 0.55, st.fly) + 0.5 * k;
-      flM.visible = thr > 0.03; flM.scale.set(1 + 0.15 * Math.sin(t * 31), thr * (0.85 + 0.25 * Math.sin(t * 23) + 0.6 * st.fly), 1 + 0.15 * Math.sin(t * 27));
-      flMat.opacity = 0.55 + 0.3 * Math.sin(t * 17);
+    id: 'tinker', gloveColor: BR, glowBase: 0.9, sheen: 0xff9a8a, sheenAmt: 0.16, knit: 1.3,
+    paint(P) {
+      P.base('TAL', RD, { c2: RD2, r: 0.78 }); P.tailor({ st: 0xffb08a, dark: 0x1c0006 });
+      P.fill('F', [[-0.02, 1.47], [0.02, 1.47], [0.018, 1.02], [-0.018, 1.02]], { c: RD2, r: 0.8, h: 8, edge: true, sym: false }); for (let i = 0; i < 36; i++) P.line('F', [[-0.004, 1.03 + i * 0.012], [0.004, 1.03 + i * 0.012]], 0.005, { c: BR, r: 0.3, m: 1, h: 30, sym: false });
+      P.fill('F', [[0.045, 1.235], [0.115, 1.24], [0.115, 1.165], [0.08, 1.155], [0.045, 1.165]], { c: 0xb01c28, r: 0.8, h: 14, edge: true, st: 0xffc09a });
+      for (const o of [-0.5]) { P.fill('L', [[0.2, o], [0.2, o + 1.1], [0.37, o + 1.1], [0.385, o + 0.55], [0.37, o]], { c: 0xb01c28, r: 0.8, h: 14, edge: true, st: 0xffc09a }); P.line('L', [[0.235, o], [0.235, o + 1.1]], 0.004, { c: RD2, h: -20 }); }
+      // grease smudges: this suit has been to work
+      for (let i = 0; i < 16; i++) P.soft(i % 2 ? 'L' : 'F', i % 2 ? [[0.1 + 0.45 * hash2(i, 1), 3 * (hash2(i, 2) - 0.5)], [0.14 + 0.45 * hash2(i, 1), 3 * (hash2(i, 2) - 0.5) + 0.2]] : [[0.2 * (hash2(i, 3) - 0.5), 1.0 + 0.4 * hash2(i, 4)], [0.2 * (hash2(i, 3) - 0.5) + 0.03, 1.01 + 0.4 * hash2(i, 4)]], 0.03, 0x140a08, 0.35, { sym: false });
+      P.band('A', 0.47, 1.01, { c: SK, r: 0.52, m: 0.1, h: 0 }); P.neckSkin(H.F, 1.47); P.line('T', [[-3.2, 1.475], [3.2, 1.475]], 0.02, { c: CR, r: 0.8, h: 16, edge: true, sym: false });
     },
+    face(P) { P.soft('H', [[0.036, -0.03], [0.054, -0.037]], 0.011, 0x2a1a14, 0.75); P.soft('H', [[-0.012, 0.04], [-0.034, 0.046]], 0.008, 0x2a1a14, 0.5); },
+    update(dt, t, st, k) { const h = Math.max(st.air * 0.45, st.fly) + 0.6 * k + 0.25 * st.sig; fl.visible = h > 0.04; fm.uniforms.t.value = t * 1.6; fm.uniforms.a.value = Math.min(1.3, h * 1.3); fl.scale.set(1, 0.3 + h, 1); },
   });
 }
 
-// ================================================================= 7. STARLING
+// ================================================================= STARLING: the night sky, wearing boots
 function buildStarling() {
-  const NAVY = 0x1c1850, NAVY2 = 0x100d36, VIO = 0x3a2e96, VIO2 = 0x6a58d8, GOLD = 0xffc83d, GOLD2 = 0xffe9a8, GLOW = 0xffd56a, SUN1 = 0xff7a3a, SUN2 = 0xd8408a;
-  const SK = 0xe2aa84, SK2 = 0xc07d58;
-  const H = makeHero({ build: 'f', scale: 0.96, sw: 0.172, hw: 0.09 });
-  buildBody(H, {
-    skin: SK, glove: 0x24306e, palm: 0x161c48, sole: NAVY2, curl: 0.4,
-    suit(x, y, z, part, nx, ny, nz) {
-      const ax = Math.abs(x);
-      if (part === 'neck') return mixHex(SK, SK2, sstep(1.56, 1.46, y) * 0.4);
-      let c = mixHex(NAVY, NAVY2, clamp(-nz * 0.5 + 0.1) * 0.6);
-      if (part === 'torso') { if (ax > 0.09 && y > 1.0 && y < 1.36) c = mixHex(VIO, VIO2, sstep(1.0, 1.36, y) * 0.6); }
-      if (part === 'leg' && ax > 0.13 && y > 0.5) c = mixHex(VIO, VIO2, sstep(0.5, 0.9, y) * 0.5);
-      if (part === 'arm' && y < 1.1) c = mixHex(VIO, NAVY, 0.3);
-      return c;
-    },
-    boot(x, y, z) { return y > 0.4 ? GOLD : mixHex(VIO2, VIO, sstep(0.3, 0.05, y)); },
-  });
-  const T = H.bag('trim'); T.w = torsoW;
-  T.add(torsoBand(H, 0.98, 1.015, 0.008, GOLD), GOLD, { w: torsoW });
-  T.add(plate(star5(0.04), 0.012), (x, y) => mixHex(GOLD2, GOLD, 0.5), { m: onTorso(H, 0.998, 0, 0.018), w: torsoW });
-  T.add(torsoBand(H, 1.445, 1.48, 0.008, GOLD), GOLD, { w: (x, y) => [['chest', 1]] });
-  for (const L of ['L', 'R']) {
-    const s = L === 'L' ? 1 : -1, sp = H.J['arm' + L];
-    for (const [a, len] of [[-0.6, 0.09], [-1.1, 0.07], [-0.1, 0.06]]) { const d = v3(s * Math.cos(a), -Math.sin(a) * 0.4 + 0.5, 0).normalize(); T.add(new THREE.ConeGeometry(0.022, len, 5), GOLD, { m: new M4().compose(v3(sp.x + s * 0.03, sp.y + 0.03, sp.z), new Q().setFromUnitVectors(v3(0, 1, 0), d), v3(1, 1, 0.6)).multiply(new M4().makeTranslation(0, len / 2, 0)), flat: true, w: (x, y, z) => [['arm' + L, 0.7], ['clav' + L, 0.3]] }); }
-    T.add(new THREE.SphereGeometry(0.078, 14, 5, 0, TAU, 0, 1.3), (x, y) => mixHex(VIO2, VIO, clamp((sp.y + 0.04 - y) * 12)), { p: [sp.x + s * 0.008, sp.y + 0.0, sp.z], s: [1.1, 0.6, 1.05], r: [0, 0, -s * 0.4], w: (x, y, z) => [['arm' + L, 0.75], ['clav' + L, 0.25]] });
-    limbSleeve(H, T, 'arm' + L, 0.82, 0.99, (t) => 0.006 + 0.014 * t, GOLD, 14, 3);
-    limbSleeve(H, T, 'leg' + L, 0.64, 0.67, 0.02, GOLD2, 14, 1);
+  const NV = 0x17134e, NV2 = 0x070520, VI = 0x4a38c0, VI2 = 0x8a78ff, GO = 0xffc43a, GO2 = 0xffe9a0, S1 = 0xff7a3a, S2 = 0xe03c92, SK = 0xd89a70;
+  const H = makeHero({ build: 'f', scale: 1.02, sw: 0.172, hw: 0.09 });
+  buildBody(H, { glove: VI, palm: 0x241c70, sole: 0x2a1c08, boot: VI, toe: GO, toeMt: MT.gold, bootMt: [0.34, 0.2, 0, 2], gloveMt: [0.36, 0.15, 0, 2], curl: 0.35, bootW: 0.92, pads: { col: GO, mt: MT.gold } });
+  const T = H.bag('suit'), J = H.J;
+  // compass-star breastplate
+  { const st = star5(0.105, 0.36, 4), r = star5(0.07, 0.42, 4).map(([x, y]) => [(x + y) * 0.707, (y - x) * 0.707]); badge(H, T, r, 0, 1.31, 0.008, 0.008, 0.003, 0xd8901a, MT.brass); badge(H, T, st, 0, 1.31, 0.015, 0.01, 0.004, GO, MT.gold); const c = frontPt(H, 0, 1.31, 0.036); T.add(facet(1), GO2, { p: [c.x, c.y, c.z], s: [0.02, 0.02, 0.012], flat: true, mt: [0.1, 0, 1.2, 3], w: 'chest' }); }
+  sleeve(H, T, 'torso', 0.975, 1.008, 0.01, GO, { mt: MT.gold }); badge(H, T, star5(0.044, 0.45, 5), 0, 0.99, 0.016, 0.01, 0.004, GO2, MT.gold, { w: 'hips' }); sleeve(H, T, 'torso', 1.49, 1.53, (t) => 0.007 + 0.012 * t, GO, { mt: MT.gold });
+  for (const L of ['L', 'R']) { const s = L === 'L' ? 1 : -1, w = () => [['arm' + L, 0.72], ['clav' + L, 0.28]], sp = J['arm' + L];
+    // comet pauldrons: domed shell, rays swept back
+    pad(H, T, L, 0.05, 0.23, 1.45, 0.024, VI, { mt: [0.26, 0.4, 0, 0] }); pad(H, T, L, 0.2, 0.238, 1.45, 0.028, GO, { mt: MT.gold, nv: 1, cut: 0.045 });
+    for (const [a, l, q] of [[0.25, 0.27, 1.0], [-0.12, 0.2, 1.2], [0.75, 0.17, 0.7]]) { const d = v3(s * Math.cos(a) * q, Math.sin(a) + 0.35, -0.55).normalize(), p = v3(sp.x + s * 0.03, sp.y + 0.05, sp.z - 0.012); T.add(new THREE.ConeGeometry(0.016, l, 4), (x, y) => GO, { m: new M4().compose(p.addScaledVector(d, l * 0.42), new Q().setFromUnitVectors(v3(0, 1, 0), d), v3(1.4, 1, 0.6)), flat: true, mt: MT.gold, w }); }
+    { const p = surfPt(H, 'arm' + L, 0.12, 0.35, 0.026), n = surfPt(H, 'arm' + L, 0.12, 0.35, 0.1).sub(p).normalize(); T.add(plate(star5(0.028, 0.45), 0.008, 0.002), GO2, { m: new M4().compose(p, new Q().setFromUnitVectors(v3(0, 0, 1), n), v3(1, 1, 1)), mt: MT.gold, w }); }
+    sleeve(H, T, 'arm' + L, 0.68, 0.99, (t) => 0.007 + 0.014 * Math.pow(1 - t, 1.5), VI, { nv: 3, mt: [0.34, 0.2, 0, 2], dip: (a) => -0.05 * Math.cos(a) }); sleeve(H, T, 'arm' + L, 0.672, 0.7, 0.022, GO, { mt: MT.gold, dip: (a) => -0.05 * Math.cos(a) }); sleeve(H, T, 'arm' + L, 0.95, 0.975, 0.012, GO, { mt: MT.gold });
+    sleeve(H, T, 'leg' + L, 0.52, 0.98, (t) => 0.007 + 0.012 * Math.pow(1 - t, 3), VI, { nv: 5, mt: [0.34, 0.2, 0, 2], dip: (a) => -0.06 * Math.max(0, Math.sin(a)) }); sleeve(H, T, 'leg' + L, 0.512, 0.536, 0.021, GO, { mt: MT.gold, dip: (a) => -0.06 * Math.max(0, Math.sin(a)) }); { const p = surfPt(H, 'leg' + L, 0.47, F2, 0.022); T.add(plate(star5(0.03, 0.45), 0.008, 0.003), GO2, { p: [p.x, p.y, p.z], mt: MT.gold, w: (x, y, z) => legW(L, 0.5) }); }
+    { const p = surfPt(H, 'leg' + L, 0.86, 0, 0.01); T.add(plate([[0, 0.02], [0.03, 0.08], [-0.012, 0.055], [-0.03, 0.1], [-0.04, 0.03], [-0.02, -0.02]], 0.006, 0.002), GO, { p: [p.x, p.y, p.z - 0.02], r: [0, s * F2, 0], mt: MT.gold, w: 'shin' + L }); }
   }
-  const G = H.bag('glow');
-  for (const L of ['L', 'R']) { limbLine(H, G, 'leg' + L, 0.08, 0.62, OUT, 0.004, GLOW, 14); limbLine(H, G, 'arm' + L, 0.12, 0.8, OUT, 0.0036, GLOW, 12); }
-  for (const s of [-1, 1]) torsoLine(H, G, [[1.0, s * 0.62], [1.2, s * 0.7], [1.38, s * 0.9]], 0.0036, GLOW, 14, 0.007);
-  // star-field cape: navy outer, sunset lining, emissive star points ride the cape chain
-  const ck = cape(H, { top: 1.44, bot: 0.3, wTop: 0.18, wBot: 0.4, z0: -0.1, zb: -0.24, bones: 5, cols: 16, rows: 18, wrap: 0.12,
-    hem: (u) => 0.06 * Math.abs(Math.sin(u * Math.PI * 3)),
-    outer: (u, v) => mixHex(NAVY, VIO, v * 0.5 + 0.2 * Math.abs(u - 0.5)), inner: (u, v) => mixHex(mixHex(VIO2, SUN2, v), SUN1, sstep(0.6, 1, v)) });
-  { const wfn = chainWeight(H, ck, 'chest', 0.7);
-    for (let i = 0; i < 46; i++) { const u = hash2(i, 1.3), v = 0.08 + 0.85 * hash2(i, 7.7), w = lerp(0.18, 0.4, Math.pow(v, 0.75)), e = (u - 0.5) * 2;
-      const p = v3(e * w, lerp(1.44, 0.3, v), lerp(-0.1, -0.24, v) + e * e * 0.12 * (1 - 0.6 * v) + 0.012 * Math.sin(e * Math.PI * 3) * v - 0.004);
-      const r = 0.004 + 0.007 * hash2(i, 3.1);
-      G.add(new THREE.OctahedronGeometry(1, 0), GOLD2, { p: [p.x, p.y, p.z], s: [r, r * 1.6, r * 0.4], w: wfn }); } }
-  // long wavy hair on a chain
-  const hp = [v3(0, 1.74, -0.1), v3(0, 1.6, -0.16), v3(0, 1.44, -0.17), v3(0, 1.28, -0.16)];
-  H.addChain('hair', 'head', hp);
-  const F = { rx: 0.093, ry: 0.11, rz: 0.103, jaw: 0.28, chin: 0.06, cheek: 0.07, skin: SK, skin2: SK2, blush: 0xf07a6a, blushAmt: 0.45, ear: 0.9,
-    eye: { a: 0.37, e: 0.02, w: 0.0235, h: 0.024, col: 0x2442b8, col2: 0x8ab4ff, tilt: 0.1, lash: 0.0036, flick: true, look: 0.04 },
-    brow: { col: 0x8a3a14, th: 0.0048, arch: 0.06, tilt: 0.0, e: 0.27 },
-    mouth: { w: 0.3, e: -0.55, smile: 0.14, smirk: 0.0, open: 0.07, col: 0x6a2028, lip: 0xd8606a }, nose: { r: 0.0105, len: 0.01 } };
-  addHead(H, F, (hb, S) => {
-    const hc = (x, y) => mixHex(0xc04a1a, 0xff9a4a, clamp((y + 0.02) * 5));
-    hairCap(hb, F, hc, { front: 0.48, side: -0.1, back: -0.6, gx: 1.09, gy: 1.08, gz: 1.1 });
-    for (const [az, tp, r] of [[-0.55, [-0.07, -0.05, 0.05], 0.04], [-0.2, [-0.07, -0.03, 0.05], 0.042], [0.2, [-0.03, -0.02, 0.05], 0.036]]) lock(hb, S, az, 0.62, tp, r, hc, { by: 0.03, bz: 0.02, flat: 0.45, off: -0.008 });
-    for (const s of [-1, 1]) for (const [el, dz] of [[0.2, 0.02], [-0.1, -0.01]]) lock(hb, S, s * 1.3, el, [s * 0.03, -0.24, dz - 0.04], 0.042, hc, { by: 0.0, bx: s * 0.03, flat: 0.5, off: -0.004 });
-    // star tiara
-    const tb = []; for (let i = 0; i <= 14; i++) { const a = lerp(-1.4, 1.4, i / 14); tb.push(S(a, 0.48 + 0.05 * Math.cos(a), 0.01)); }
-    hb.add(sweep(tb, 0.0045, 5, 0.6), GOLD);
-    const st = S(0, 0.56, 0.02); hb.add(plate(star5(0.026), 0.008), GOLD2, { p: [st.x, st.y, st.z], r: [-0.4, 0, 0] });
+  // star-field cape, sunset lining, constellations that ride the folds
+  const nk = 'cape'; cape(H, { top: 1.475, bot: 0.16, wTop: 0.2, wBot: 0.52, z0: -0.1, zb: -0.36, bones: 5, cols: 20, rows: 12, wrap: 0.12, folds: 1.1, fk: 5, hem: (u) => 0.12 * Math.sin(u * PI) - 0.05, outer: (u, v) => { const n = hash2(Math.floor(u * 9), Math.floor(v * 7)); return v > 0.95 || u < 0.03 || u > 0.97 ? GO : mixHex(mixHex(NV, 0x3a2494, sstep(0.3, 1, v) * 0.8), S2, 0.28 * Math.max(0, Math.sin(u * 7 + v * 5)) * v + 0.04 * n); }, inner: (u, v) => mixHex(mixHex(VI2, S2, sstep(0, 0.5, v)), S1, sstep(0.45, 1, v)), mtf: (u, v) => (v > 0.95 || u < 0.03 || u > 0.97 ? [0.35, 0.6, 0, 1] : [0.45, 0, 0.12, 1]) });
+  { const w = chainWeight(H, nk, 'chest', 0.7), C = H.bags.cape.g[0], P = C.attributes.position; for (let i = 0; i < 52; i++) { const k = Math.floor((0.12 + 0.82 * hash2(i, 7)) * P.count), r = 0.0045 + 0.008 * hash2(i, 3) ** 3; T.add(facet(1), hash2(i, 9) > 0.7 ? 0x9ad8ff : 0xfff2c0, { p: [P.getX(k), P.getY(k), P.getZ(k) - 0.006], s: [r, r * 1.5, r * 0.4], flat: true, mt: [0.4, 0, 1.5, 0], w }); } }
+  const hp = [v3(0, 1.76, -0.09), v3(0, 1.62, -0.165), v3(0, 1.45, -0.19), v3(0, 1.26, -0.18), v3(0, 1.1, -0.15)]; H.addChain('hair', 'head', hp);
+  addHead(H, { male: 0, faceLen: 0.98, jawW: 0.9, chinW: 0.82, cheekbone: 1.15, cheek: 0.4, brow: 0.5, noseW: 0.98, noseLen: 0.9, noseProj: 0.95, noseBridge: 0.3, lipFull: 1.35, mouthW: 1.08, smile: 1.05, open: 0.14, teeth: true, eyeSize: 1.52, eyeOpen: 1.32, eyeTilt: 0.7, earSize: 0.85, skin: SK, blush: 0xf0705a, blushAmt: 0.5, iris: 0x2438c8, iris2: 0x9ac8ff, irisGlow: 0.25, browCol: 0x7a2c10, browTh: 0.9, browArch: 1.0, lip: 0xc8505a, lash: 0x1e0c08, lashAmt: 1.3, freckles: 0xffd890, hairRoot: 0xa83c14 }, (hb, S) => {
+    const hc = (x, y, z) => mixHex(0x9c2c0c, 0xffa04a, sstep(-0.08, 0.13, y)); hairCap(hb, null, hc, { vol: 0.012 });
+    for (const [az, x, y, z, r] of [[-0.8, -0.034, -0.085, 0.006, 0.024], [-0.5, -0.05, -0.06, 0.018, 0.027], [-0.18, -0.055, -0.038, 0.022, 0.028], [0.16, 0.05, -0.036, 0.02, 0.027], [0.46, 0.048, -0.06, 0.014, 0.026], [0.78, 0.032, -0.085, 0.004, 0.023]]) lock(hb, S, az, 0.78, [x, y, z], r, hc, { lift: 0.02, by: 0.012, flat: 0.42, pow: 0.5 });
+    for (const s of [-1, 1]) for (const [az, l, r] of [[1.2, 0.24, 0.022], [1.6, 0.26, 0.026], [2.0, 0.24, 0.028]]) lock(hb, S, s * az, 0.45, [s * 0.05, -l, 0.012 - 0.03 * (az - 1.2)], r, (x, y) => mixHex(0xffc06a, hc(x, y), sstep(-0.24, -0.04, y)), { lift: 0.02, bx: s * 0.014, flat: 0.5, pow: 0.45, n: 7 });
+    const bd = Array.from({ length: 15 }, (_, i) => { const a = lerp(-1.45, 1.45, i / 14); return S(a, 0.58 + 0.06 * Math.cos(a), 0.028); }); hb.add(sweep(bd, 0.0055, 5, 0.6), GO, { mt: MT.gold }); for (const [a, r] of [[0, 0.036], [-0.4, 0.02], [0.4, 0.02], [-0.76, 0.014], [0.76, 0.014]]) { const p = S(a, 0.66 + 0.05 * Math.cos(a * 2), 0.034); hb.add(plate(star5(r, 0.45), 0.006, 0.002), GO2, { p: [p.x, p.y, p.z], r: [-0.45, a * 0.8, 0], mt: a ? MT.gold : [0.25, 0.4, 0.8, 0] }); }
   });
-  { const hb = H.bag('head'), wfn = chainWeight(H, 'hair', 'head', 0.35);
-    for (const [dx, dz, r] of [[0, 0, 0.06], [0.06, 0.03, 0.045], [-0.06, 0.03, 0.045], [0.03, -0.01, 0.04], [-0.03, -0.01, 0.04]]) {
-      const pts = []; for (let i = 0; i <= 14; i++) { const u = i / 14, p = curvePts(hp, 14)[i]; pts.push(v3(p.x + dx * (1 + u * 0.8) + 0.012 * Math.sin(u * 9 + dx * 40), p.y, p.z + dz - 0.01 * u)); }
-      hb.add(sweep(pts, (u) => r * Math.pow(1 - u, 0.5) * (0.8 + 0.2 * Math.sin(u * 12)) + 0.004, 8, 0.6, { caps: true }), (x, y) => mixHex(0xff9a4a, 0xc8401a, sstep(1.7, 1.3, y)), { w: wfn }); } }
-  // orbiting star companion
-  const sb = new Bag(); sb.add(plate(star5(0.05), 0.02, 0.006), (x, y) => mixHex(GOLD2, GOLD, Math.hypot(x, y) * 15));
-  const sMat = stdMat({ roughness: 0.3, metalness: 0.4, emissive: GOLD, emissiveIntensity: 0.9 }), sM = new THREE.Mesh(sb.build(), sMat); sM.userData.mat = 'neon';
-  H.group.add(sM);
+  { const hb = H.bag('head'), w = chainWeight(H, 'hair', 'head', 0.35); for (const [dx, dz, r, l] of [[0, 0, 0.062, 1], [0.062, 0.03, 0.046, 0.94], [-0.062, 0.03, 0.046, 0.94], [0.034, -0.026, 0.042, 1], [-0.034, -0.026, 0.042, 1], [0.09, 0.05, 0.03, 0.8], [-0.09, 0.05, 0.03, 0.8]]) { const c = curvePts(hp, 24), n = BUILD.lod ? 8 : 13, pts = Array.from({ length: n + 1 }, (_, i) => { const u = i / n, p = c[Math.round(u * 24 * l)]; return v3(p.x + dx * (0.75 + 0.9 * u) + 0.02 * u * Math.sin(u * 11 + dx * 40), p.y, p.z + dz - 0.012 * Math.cos(u * 10 + dx * 30)); }); hb.add(sweep(pts, (u) => r * (0.5 + 0.5 * sstep(0, 0.2, u)) * Math.pow(1 - u, 0.5) * (0.85 + 0.15 * Math.sin(u * 13 + dx * 30)) + 0.002, 6, 0.6), (x, y) => mixHex(0xffc06a, 0xb03c12, sstep(1.12, 1.6, y)), { mt: MT.hair, uv: true, w }); } }
+  // companion star
+  H.addBone('star', 'root', v3(0, 0, 0)); T.add(plate(star5(0.056, 0.48, 5), 0.02, 0.009), GO, { mt: [0.25, 0.5, 0.9, 0], w: 'star' }); T.add(facet(0.016), 0xffffff, { p: [0, 0, 0.018], s: [1, 1, 0.5], flat: true, mt: [0.1, 0, 1.6, 0], w: 'star' });
+  for (let i = 0; i < 7; i++) { const a = -0.9 - i * 0.16; T.add(facet(1), GO2, { p: [Math.cos(a) * (0.09 + i * 0.018) - 0.02, 0.05 + i * 0.002 + Math.sin(a) * 0.07, 0.01 * Math.sin(i * 2)], s: 0.0085 - i * 0.0009, flat: true, mt: [0.3, 0, 1.6, 0], w: 'star' }); }
   stdPoses(H, {
-    idle: { hips: [0.012, -0.01, 0], hipsR: [0, 0.1, -0.05], chest: [-0.04, -0.1, 0.04], head: [0.02, 0.1, -0.08],
-      handL: { t: [0.2, 0.99, -0.01], pole: [1.0, 1.25, -0.5], rot: [0, 0.5, 0.25] }, handR: { t: [-0.32, 1.2, 0.22], pole: [-0.8, 0.7, -0.6], rot: [0, 0, 1.3] },
-      footL: { t: [0.12, 0.088, -0.01], rot: [0, 0.2, 0] }, footR: { t: [-0.07, 0.088, 0.1], rot: [0, -0.45, 0] } },
-    fly: { spine: [-0.08, 0, 0], chest: [-0.1, -0.1, 0], neck: [-0.3, 0, 0], head: [-0.42, 0, 0],
-      handR: { t: [-0.08, 2.05, 0.2], pole: [-0.8, 1.6, -0.6], rot: [0, 0, 1.2] }, handL: { t: [0.26, 0.92, -0.16], pole: [0.8, 1.2, -0.2], rot: [0.3, 0, -0.2] },
-      footL: { t: [0.06, 0.1, -0.1], rot: [1.2, 0, 0] }, footR: { t: [-0.06, 0.18, -0.2], rot: [1.15, 0, 0] } },
-    cast: { chest: [0.08, 0, 0], head: [0.12, 0, 0],
-      handL: { t: [0.12, 1.92, 0.18], pole: [0.8, 1.5, -0.6], rot: [0, 0, -1.4] }, handR: { t: [-0.12, 1.92, 0.18], pole: [-0.8, 1.5, -0.6], rot: [0, 0, 1.4] },
-      footL: { t: [0.13, 0.088, 0.04], rot: [0, 0.25, 0] }, footR: { t: [-0.12, 0.088, -0.03], rot: [0, -0.25, 0] } },
-    castFly: { spine: [-0.08, 0, 0], chest: [-0.1, 0, 0], neck: [-0.3, 0, 0], head: [-0.42, 0, 0],
-      handL: { t: [0.14, 2.1, 0.18], pole: [0.8, 1.6, -0.6], rot: [0, 0, -1.4] }, handR: { t: [-0.14, 2.1, 0.18], pole: [-0.8, 1.6, -0.6], rot: [0, 0, 1.4] },
-      footL: { t: [0.06, 0.1, -0.1], rot: [1.2, 0, 0] }, footR: { t: [-0.06, 0.18, -0.2], rot: [1.15, 0, 0] } },
+    idle: { hips: [0.012, -0.01, 0], hipsR: [0, 0.1, -0.05], chest: [-0.05, -0.1, 0.04], head: [-0.02, 0.1, -0.06], handL: HIP(1, 0.206, 0.99), handR: { t: [-0.34, 1.24, 0.22], pole: [-0.8, 0.7, -0.6], rot: [0, 0, -2.4] }, footL: { t: [0.12, 0.088, -0.01], rot: [0, 0.2, 0] }, footR: { t: [-0.07, 0.088, 0.1], rot: [0, -0.45, 0] } },
+    sig: { hips: [0, -0.01, 0], chest: [-0.16, 0, 0], head: [-0.14, 0, 0], handL: { t: [0.46, 1.68, 0.02], pole: [0.8, 1.2, -0.5], rot: [0, 0, -0.5] }, handR: { t: [-0.46, 1.68, 0.02], pole: [-0.8, 1.2, -0.5], rot: [0, 0, 0.5] }, footL: { t: [0.08, 0.088, 0.05], rot: [0, 0.3, 0] }, footR: { t: [-0.09, 0.14, -0.15], rot: [0.5, -0.3, 0] } },
+    fly: POSE.fist(0.08), cast: POSE.up(), castFly: POSE.cfBoth(),
   });
-  const sp = new V3(), hand = new V3();
+  const hand = v3(0, 0, 0), orb = v3(0, 0, 0);
   return assemble(H, {
-    glow: GLOW, glowBase: 1.0, gloveColor: 0xffc83d, suitRough: 0.45, suitMetal: 0.12, trimMetal: 0.7, trimRough: 0.26,
-    extraMats: { cape: stdMat({ roughness: 0.55 }) },
-    overlay(t, dt, st) {
-      waveChain(H, 'cape', t, { pitch: 0.1 + 0.04 * st.fly + 0.1 * st.air, pitchFall: 0.06, amp: 0.035 + 0.13 * st.fly, speed: 1.7 + 4.5 * st.fly, lag: 0.9, side: 0.03 + 0.05 * st.fly });
-      waveChain(H, 'hair', t, { pitch: 0.08 + 0.4 * st.fly + 0.1 * st.air, pitchFall: 0.08, amp: 0.04 + 0.08 * st.fly, speed: 1.5 + 3 * st.fly, lag: 0.8, side: 0.03, ph: 1 });
+    id: 'starling', gloveColor: GO, glowBase: 1.0, sheen: 0x9a8aff, sheenAmt: 0.4, cape: { },
+    paint(P) {
+      P.base('TAL', NV, { c2: NV2, r: 0.4 }); P.fill('F', [[0.12, 1.5], [0.2, 1.42], [0.3, 1.2], [0.3, 0.97], [0.08, 0.97], [0.062, 1.1], [0.1, 1.24]], { c: VI, c2: 0x2c208a, r: 0.36, h: 8, edge: true, sm: false, st: GO }); P.fill('B', [[0.12, 1.5], [0.2, 1.42], [0.3, 1.2], [0.3, 0.97], [0.08, 0.97], [0.062, 1.1], [0.1, 1.24]], { c: VI, c2: 0x2c208a, r: 0.36, h: 8, edge: true, st: GO }); P.tailor({ st: 0x9a88ff, dark: 0x000010, a: 0.75 });
+      P.line('F', [[0.12, 1.5], [0.1, 1.24], [0.062, 1.1], [0.08, 0.97]], 0.0065, { c: GO, r: 0.3, m: 0.95, round: true, sm: true });
+      // nebula and stars across the legs and arms, joined into constellations
+      for (const ch of ['L', 'A']) { for (let i = 0; i < 26; i++) P.soft(ch, [[0.05 + 0.6 * hash2(i, 1), 6 * (hash2(i, 2) - 0.5)], [0.09 + 0.6 * hash2(i, 1), 6 * (hash2(i, 2) - 0.5) + 0.3]], 0.05, hash2(i, 3) > 0.5 ? VI : 0x7a2a9a, 0.4); const pt = Array.from({ length: 46 }, (_, i) => [0.05 + 0.6 * hash2(i, 11), 5.8 * (hash2(i, 12) - 0.5)]); for (let i = 0; i < 28; i += 1) { const a = pt[i], b = pt.slice(i + 1).sort((p, q) => Math.hypot(p[0] - a[0], (p[1] - a[1]) * 0.09) - Math.hypot(q[0] - a[0], (q[1] - a[1]) * 0.09))[0]; if (Math.hypot(b[0] - a[0], (b[1] - a[1]) * 0.09) < 0.11) P.line(ch, [a, b], 0.0013, { c: 0x9ab0ff, e: 0.5, r: 0.4, a: 0.8 }); } pt.forEach((p, i) => { const r = 0.003 + 0.006 * hash2(i, 13) ** 3; P.line(ch, [p, [p[0] + 0.0005, p[1]]], r, { c: 0xfff0c0, e: 1, r: 0.4 }); }); }
+      P.neckSkin(H.F, 1.51);
     },
-    update(dt, t, st, k) {
-      // the star rests above the raised palm on the stage and circles her while airborne
-      const a = t * (1.4 + 4 * k), r = 0.55 + 0.2 * k, air = st.air;
-      H.bones.handR.updateWorldMatrix(true, false); hand.setFromMatrixPosition(H.bones.handR.matrixWorld); H.group.worldToLocal(hand);
-      sp.set(Math.cos(a) * r, 1.2 + 0.25 * Math.sin(a * 0.7), Math.sin(a) * r);
-      hand.y += 0.14 + 0.02 * Math.sin(t * 2); sM.position.copy(hand).lerp(sp, Math.max(air, k));
-      sM.rotation.y = t * 1.5; sM.rotation.z = Math.sin(t) * 0.3; sMat.emissiveIntensity = 0.9 + 1.5 * k;
-    },
+    overlay(t, dt, st) { waveChain(H, 'cape', t, { pitch: 0.12 + 0.05 * st.fly + 0.1 * st.air + 0.12 * st.sig, pitchFall: 0.06, amp: 0.04 + 0.13 * st.fly, speed: 1.7 + 4.5 * st.fly, lag: 0.9, side: 0.03 + 0.05 * st.fly }); waveChain(H, 'hair', t, { pitch: 0.05 + 0.4 * st.fly + 0.1 * st.air, pitchFall: 0.08, amp: 0.04 + 0.08 * st.fly, speed: 1.5 + 3 * st.fly, lag: 0.8, side: 0.03, ph: 1 }); },
+    update(dt, t, st, k) { const a = t * (1.4 + 4 * k), r = 0.55 + 0.2 * k, B = H.bones; B.handR.updateWorldMatrix(true, false); hand.setFromMatrixPosition(B.handR.matrixWorld); H.root.worldToLocal(hand); hand.y += 0.2 + 0.02 * Math.sin(t * 2); orb.set(Math.cos(a) * r, 1.3 + 0.3 * Math.sin(a * 0.7), Math.sin(a) * r); B.star.position.copy(hand).lerp(orb, Math.max(st.air, k, st.sig)); B.star.rotation.set(0, Math.sin(t * 0.9) * 0.7, Math.sin(t) * 0.3); B.star.scale.setScalar(1 + 0.6 * k); },
   });
 }
 

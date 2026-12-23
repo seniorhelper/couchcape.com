@@ -7,8 +7,9 @@ import * as R from './rules.js';
 import { DISTRICTS, TRACK, SPACE_INFO, BOARD_POWERS, HERO_LINES } from './content.js';
 import { buildBoardArt, animateArt, setDistricts, setShards, setClock, clockPos, spacePos, buildDie, burst, districtAngle } from './art.js';
 import { Panel, Button, fitText, rrect, drawIcon, FONT, INK } from './ui.js';
-import { PopGame, MatchGame, IllusionGame } from './minigames.js';
+import { PopGame, MatchGame, IllusionGame, FlickGame } from './minigames.js';
 import { BoardNet } from './boardnet.js';
+import { onlineBoard } from '../netonline.js';
 import { SFX, initAudio } from '../audio.js';
 import { POWERS } from '../powers.js';
 import { heroName } from '../select.js';
@@ -23,6 +24,12 @@ const KIND_ICON = { turn: 'glim', help: 'help', kind: 'kind', fact: 'fact', powe
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
 const hex = n => '#' + n.toString(16).padStart(6, '0');
 const ease = u => u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+// works for every hero id, including ones without their own entry yet
+const EXTRA_NAMES = { zman: 'Z-Man', gloop: 'Gloop', kindle: 'Kindle', frostbyte: 'Frostbyte', boing: 'Boing', zipp: 'Zipp' };
+const EXTRA_COLORS = { zman: 0x2f7dff, gloop: 0x7dff3a, kindle: 0xff7a1f, frostbyte: 0x8fe6ff, boing: 0xff5fa8, zipp: 0xffe23d };
+const nameOf = id => heroName(id) || EXTRA_NAMES[id] || String(id);
+const colorOf = id => (POWERS[id] && POWERS[id].color) || EXTRA_COLORS[id] || 0x4f7bff;
+const POWER_SFX = { kindle: 'fireball', frostbyte: 'freeze', gloop: 'squelch', boing: 'boing', zipp: 'zip', zman: 'punch', prism: 'laserZap' };
 
 export class BoardGame {
   constructor({ scene, camera, rig, gaze, hands, bus, settings, buildHero, heroIds, net } = {}) {
@@ -30,7 +37,7 @@ export class BoardGame {
     this.bus = bus || coreBus; this.settings = settings || {}; this.buildHero = buildHero; this.heroIds = heroIds || Object.keys(POWERS);
     this.net = net || null; this.G = null; this.mode = 'off'; this.q = []; this.cur = null; this.time = 0; this.speed = 1;
     this.log = []; this.tokens = []; this._targets = []; this.btnOpts = []; this.ended = false;
-    R.setHeroLabel(id => heroName(id));
+    R.setHeroLabel(id => nameOf(id));
     const A = this.A = buildBoardArt(); this.root = A.root; this.root.visible = false; scene.add(this.root);
     // die
     this.die = buildDie(); this.dieRest = new THREE.Vector3(0.3, 0.026, 0.43); this.die.position.copy(this.dieRest); this.root.add(this.die);
@@ -44,7 +51,8 @@ export class BoardGame {
     this.logP = new Panel(768, 860, 0.34, 0.381, 989); this.logP.mesh.position.set(0.58, 0.4, -0.16); this.root.add(this.logP.mesh);
     // mini-game stage
     this.stage = new THREE.Group(); this.stage.position.set(0, 0.42, -0.26); this.stage.scale.setScalar(1.25); this.root.add(this.stage);
-    this.minis = { pop: new PopGame(this.stage, A), match: new MatchGame(this.stage, A), illusion: new IllusionGame(this.stage, A) };
+    this.minis = { pop: new PopGame(this.stage, A), match: new MatchGame(this.stage, A), illusion: new IllusionGame(this.stage, A), flick: new FlickGame(this.stage, A, this.buildHero) };
+    this.bus.on('flick', d => { try { if (this.mode === 'mini' && this.mini && this.mini.flick && !this.mini.o.ai) this.mini.flick(d && d.dir); } catch (e) { console.warn('flick duel', e); } });
     this.mini = null;
     for (const o of [this.card.mesh, this.status.mesh, this.logP.mesh, this.stage, ...this.btns.map(b => b.mesh)]) o.lookAt(this.root.localToWorld(_v.copy(HEAD))); // re-aimed in place()
     this.onKey = e => { if (this.mode === 'off') return; if (e.code === 'KeyR') { if (this.mode === 'await' && this.G.phase === 'turn') this.humanPick('roll'); } };
@@ -57,7 +65,7 @@ export class BoardGame {
   get gazeTargets() { return this._targets; }
 
   start({ players, difficulty = 'medium', seed, resume = false, speed = 1, skipIntro = false } = {}) {
-    this.stop(); initAudio();
+    this.halt(); initAudio();
     let G = null;
     if (resume) { try { const s = localStorage.getItem(SAVE_KEY); if (s) G = R.restore(s); } catch (e) { G = null; } }
     if (!G) {
@@ -86,12 +94,22 @@ export class BoardGame {
   // In-VR table setup: resume? -> how many heroes -> how many people (hot-seat) -> difficulty -> start().
   // opts: { heroId (seat 1 hero, e.g. the hero picked in the plaza), difficulty (preselect), speed }
   setup(opts = {}) {
-    this.stop(); initAudio(); this.G = null; this.vis = null;
+    this.halt(); this.dropNet(); initAudio(); this.G = null; this.vis = null;
     for (const t of this.tokens) this.root.remove(t.grp); this.tokens = [];
     this.setupOpts = { heroId: opts.heroId || this.heroIds[0], speed: opts.speed || 1 }; this.setupSel = {};
     this.place(); this.root.visible = true; this.mode = 'setup'; addEventListener('keydown', this.onKey);
+    const room = !this.net && onlineBoard(); // friends in an online room share this table
+    if (room) {
+      this.net = new BoardNet('skyboard', room.transport); this.ownNet = true; this.remote = room.peers;
+      if (room.role === 'guest') {
+        this.wireGuest(); this.net.join(this.setupOpts.heroId); this.mode = 'wait';
+        this.hideButtons(); this.drawCard({ kind: 'intro', title: 'Joining the table', text: 'Waiting for the host to start the game...' }); this.showCard(); return;
+      }
+      this.net.host(); this.setupStep('count'); return;
+    }
     this.setupStep(BoardGame.hasSave() ? 'resume' : 'count');
   }
+  dropNet() { if (this.ownNet && this.net) { this.net.leave(); this.net = null; } this.ownNet = false; this.remote = 0; }
   setupStep(step) {
     this.setupSel.step = step; const S = this.setupSel;
     const steps = {
@@ -110,10 +128,12 @@ export class BoardGame {
     if (S.step === 'diff') {
       const first = this.setupOpts.heroId, others = this.heroIds.filter(h => h !== first), n = S.count || 1, humans = S.humans || 1;
       const players = Array.from({ length: n }, (_, i) => ({ heroId: i === 0 ? first : others[(i - 1) % others.length], human: i < humans }));
+      for (let i = 0; i < (this.remote || 0) && players.length < 4; i++) players.push({ heroId: others[(players.length - 1) % others.length], human: true, owner: 'remote' });
       this.start({ players, difficulty: opt.id, speed: this.setupOpts.speed });
     }
   }
-  stop() {
+  stop() { this.halt(); this.dropNet(); }
+  halt() {
     removeEventListener('keydown', this.onKey);
     this.mode = 'off'; this.q = []; this.cur = null; if (this.mini) { this.mini.end(); this.mini = null; }
     this.root.visible = false; this._targets.length = 0; this.hideButtons();
@@ -186,7 +206,7 @@ export class BoardGame {
     const baseGeo = this._baseGeo || (this._baseGeo = new THREE.CylinderGeometry(0.019, 0.022, 0.008, 24));
     this.G.players.forEach((p, i) => {
       const grp = new THREE.Group();
-      const col = (POWERS[p.heroId] || POWERS.ribbon).color;
+      const col = colorOf(p.heroId);
       const base = new THREE.Mesh(baseGeo, new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.35, roughness: 0.4 })); base.position.y = 0.004; grp.add(base);
       let hero = null;
       try { hero = this.buildHero ? this.buildHero(p.heroId) : null; } catch (e) { hero = null; }
@@ -268,7 +288,7 @@ export class BoardGame {
       if (local) this.mode = 'await';
       else if (drivesAI) { this.mode = 'ai'; this.aiT = G.phase === 'turn' ? 1.1 : 2.4; }
       else this.mode = 'wait';
-      if (remote) this.say('Odessa', `Waiting for ${heroName(p.heroId)}'s player...`, true);
+      if (remote) this.say('Odessa', `Waiting for ${nameOf(p.heroId)}'s player...`, true);
       return;
     }
     if (G.phase === 'mini' || G.phase === 'trial') {
@@ -283,7 +303,8 @@ export class BoardGame {
     if (this.G.phase !== 'mini' && this.G.phase !== 'trial') return;
     this.hideCard(); const Dd = R.D(this.G);
     const m = this.minis[P.game]; this.mini = m;
-    m.begin({ ai, skill: Dd.aiSkill, need: Dd.popNeed, pairs: Dd.pairs, hard: this.G.difficulty === 'hard' || this.G.difficulty === 'expert', trial: P.kind === 'trial', name: heroName(p.heroId), sfx: k => this.sfx(k) });
+    const G = this.G, rival = G.players[(p.slot + 1) % G.players.length];
+    m.begin({ ai, heroId: p.heroId, rivalId: rival.heroId, rivalName: nameOf(rival.heroId), skill: Dd.aiSkill, need: Dd.popNeed, pairs: Dd.pairs, hard: this.G.difficulty === 'hard' || this.G.difficulty === 'expert', trial: P.kind === 'trial', name: nameOf(p.heroId), sfx: k => this.sfx(k) });
     this.mode = 'mini';
     if (!ai) this.bus.emit('panelOpen');
   }
@@ -306,29 +327,29 @@ export class BoardGame {
     const V = this.vis, G = this.G, Dd = R.D(G);
     for (const e of ev) {
       switch (e.type) {
-        case 'die': this.q.push({ dur: 1.0, start: () => { this.hideButtons(); this.hideCard(); this.dieAnim = { el: 0, dur: 0.95, q0: new THREE.Quaternion(), q1: this.die.userData.faceQuat(e.value).premultiply(_q2.setFromAxisAngle(_up, Math.random() * 6.28)) }; SFX.spark(); }, end: () => this.say(heroName(G.players[G.cur].heroId), `Rolled a ${e.value}!`, true) }); break;
+        case 'die': this.q.push({ dur: 1.0, start: () => { this.hideButtons(); this.hideCard(); this.dieAnim = { el: 0, dur: 0.95, q0: new THREE.Quaternion(), q1: this.die.userData.faceQuat(e.value).premultiply(_q2.setFromAxisAngle(_up, Math.random() * 6.28)) }; SFX.roll(); }, end: () => this.say(nameOf(G.players[G.cur].heroId), `Rolled a ${e.value}!`, true) }); break;
         case 'move': { const tk = this.tokens[e.p]; for (const s of e.path) this.q.push({ dur: 0.27, start: () => { const from = tk.grp.position.clone(); this.placeToken(tk, s); tk.hop = { from, to: tk.target.clone(), el: 0, dur: 0.26, height: 0.035 }; }, end: () => SFX.select() }); this.q.push({ dur: 0.25 }); break; }
-        case 'portal': { const tk = this.tokens[e.p]; this.q.push({ dur: 0.35, start: () => { tk.sinking = true; burst(this.A, tk.grp.position.x, 0.02, tk.grp.position.z, '#a57bff', 18, 0.08); SFX.freeze(); }, upd: u => tk.grp.scale.setScalar(Math.max(0.01, 1 - u)) });
+        case 'portal': { const tk = this.tokens[e.p]; this.q.push({ dur: 0.35, start: () => { tk.sinking = true; burst(this.A, tk.grp.position.x, 0.02, tk.grp.position.z, '#a57bff', 18, 0.08); SFX.zip(); }, upd: u => tk.grp.scale.setScalar(Math.max(0.01, 1 - u)) });
           this.q.push({ dur: 0.35, start: () => { this.placeToken(tk, e.to, true); burst(this.A, tk.grp.position.x, 0.02, tk.grp.position.z, '#a57bff', 18, 0.08); }, upd: u => tk.grp.scale.setScalar(Math.max(0.01, u)), end: () => { tk.sinking = false; tk.grp.scale.set(1, 1, 1); } }); break; }
-        case 'pull': { const tk = this.tokens[e.p]; this.q.push({ dur: 0.5, start: () => { const from = tk.grp.position.clone(); this.placeToken(tk, e.to); tk.hop = { from, to: tk.target.clone(), el: 0, dur: 0.48, height: 0.08 }; } }); break; }
+        case 'pull': { const tk = this.tokens[e.p]; this.q.push({ dur: 0.5, start: () => { const from = tk.grp.position.clone(); this.placeToken(tk, e.to); tk.hop = { from, to: tk.target.clone(), el: 0, dur: 0.48, height: 0.08 }; SFX.boing(); } }); break; }
         case 'glim': this.q.push({ dur: 0.12, start: () => { V.glim[e.p] = e.total; const tk = this.tokens[e.p]; if (e.n > 0) burst(this.A, tk.grp.position.x, 0.08, tk.grp.position.z, '#ffe27a', 8, 0.06); this.drawStatus(); } }); break;
         case 'heart': this.q.push({ dur: 0.15, start: () => { V.heart = e.total; if (e.n > 0) burst(this.A, 0, 0.2, 0, '#ff7fb8', 10, 0.08); this.drawStatus(); } }); break;
-        case 'gift': this.q.push({ dur: 0.6, start: () => { const a = this.tokens[e.from].grp.position, b = this.tokens[e.to].grp.position; burst(this.A, a.x, 0.06, a.z, '#ffe27a', 10, 0.05); burst(this.A, b.x, 0.06, b.z, '#ffe27a', 14, 0.07); SFX.spark(); this.say('Odessa', `${heroName(G.players[e.from].heroId)} gifted 2 Glimmers to ${heroName(G.players[e.to].heroId)}. That's the spirit!`, true); } }); break;
+        case 'gift': this.q.push({ dur: 0.6, start: () => { const a = this.tokens[e.from].grp.position, b = this.tokens[e.to].grp.position; burst(this.A, a.x, 0.06, a.z, '#ffe27a', 10, 0.05); burst(this.A, b.x, 0.06, b.z, '#ffe27a', 14, 0.07); SFX.spark(); this.say('Odessa', `${nameOf(G.players[e.from].heroId)} gifted 2 Glimmers to ${nameOf(G.players[e.to].heroId)}. That's the spirit!`, true); } }); break;
         case 'light': this.q.push({ dur: 0.6, start: () => { V.light[e.d] = e.to; this.syncVisuals(); const a = districtAngle(e.d); const up = e.to > e.from;
             burst(this.A, Math.sin(a) * 0.205, 0.09, Math.cos(a) * 0.205, up ? DISTRICTS[e.d].color : '#c9cde0', up ? 22 : 12, up ? 0.12 : 0.05); if (up) SFX.spark(); else SFX.hurt(); this.drawStatus(); } }); break;
-        case 'restored': this.q.push({ dur: 0.9, start: () => { V.restored[e.d] = true; const a = districtAngle(e.d); burst(this.A, Math.sin(a) * 0.205, 0.2, Math.cos(a) * 0.205, '#fff2a8', 30, 0.15); SFX.container(); this.drawStatus(); } }); break;
-        case 'silvered': this.q.push({ dur: 0.7, start: () => { SFX.ko(); this.drawStatus(); } }); break;
+        case 'restored': this.q.push({ dur: 0.9, start: () => { V.restored[e.d] = true; const a = districtAngle(e.d); burst(this.A, Math.sin(a) * 0.205, 0.2, Math.cos(a) * 0.205, '#fff2a8', 30, 0.15); SFX.container(); SFX.cheer(); this.drawStatus(); } }); break;
+        case 'silvered': this.q.push({ dur: 0.7, start: () => { SFX.freeze(); SFX.ko(); this.drawStatus(); } }); break;
         case 'ripple': this.q.push({ dur: 0.35, start: () => { for (let d = 0; d < 6; d++) { const a = districtAngle(d); burst(this.A, Math.sin(a) * 0.12, 0.06, Math.cos(a) * 0.12, '#ff9ac4', 4, 0.05); } } }); break;
         case 'shard': this.q.push({ dur: 0.55, start: () => { V.shards = e.total; this.syncVisuals(); burst(this.A, 0, 0.12, 0, '#8ff6ff', 20, 0.1); SFX.container(); this.drawStatus(); } }); break;
         case 'clock': this.q.push({ dur: 0.75, start: () => { V.clock = e.to; setClock(this.A, V.clock, Dd.clockMax); if (e.to > e.from) SFX.freeze(); this.drawStatus(); }, upd: u => { V.clockShown = e.from + (e.to - e.from) * ease(u); } }); break;
         case 'villain': this.q.push({ dur: 0.5, start: () => { this.A.narrow.scale.setScalar(1.25); }, upd: u => this.A.narrow.scale.setScalar(1.25 - 0.25 * u) }); break;
         case 'beacon': case 'blocked': this.q.push({ dur: 0.45, start: () => { V.beacon[e.d] = e.n; const a = districtAngle(e.d); burst(this.A, Math.sin(a) * 0.25, 0.06, Math.cos(a) * 0.25, '#7ff3ff', 14, 0.07); SFX.freeze(); } }); break;
-        case 'power': this.q.push({ dur: 0.9, start: () => { const tk = this.tokens[G.cur]; if (tk.hero && tk.hero.cast) try { tk.hero.cast(); } catch (er) { /* art optional */ } burst(this.A, tk.grp.position.x, 0.1, tk.grp.position.z, tk.color, 26, 0.12); SFX.container(); } }); break;
+        case 'power': this.q.push({ dur: 0.9, start: () => { const tk = this.tokens[G.cur]; if (tk.hero && tk.hero.cast) try { tk.hero.cast(); } catch (er) { /* art optional */ } burst(this.A, tk.grp.position.x, 0.1, tk.grp.position.z, tk.color, 26, 0.12); SFX.container(); const fx = SFX[POWER_SFX[e.hero]]; if (fx) fx(); } }); break;
         case 'say': this.q.push({ dur: e.who === 'Narrowmere' ? 1.0 : 0.5, start: () => this.say(e.who, e.text) }); break;
         case 'chose': break;
         case 'outcome': this.q.push({ dur: 2.6, start: () => { this.hideButtons(); this.drawCard({ kind: e.ok === false ? 'lost' : 'outcome', title: e.ok === undefined ? 'What happened' : e.ok ? 'Nice!' : 'Oh no...', text: e.text }); this.showCard(); } }); break;
-        case 'next': this.q.push({ dur: 0.3, start: () => { const p = G.players[e.p]; this.say('Odessa', `${heroName(p.heroId)}'s turn${p.human ? '' : ' (AI teammate)'}.`, true); this.drawStatus(); } }); break;
-        case 'showdown': this.q.push({ dur: 1.6, start: () => { this.say('Odessa', HERO_LINES.showdown); SFX.container(); }, upd: u => { this.A.spire.position.y = 0.15 + 0.12 * ease(u); this.A.spire.scale.set(0.024 + 0.012 * u, 0.09 + 0.03 * u, 0.024 + 0.012 * u); this.A.glassMat.emissiveIntensity = 0.35 + 0.5 * u; } }); break;
+        case 'next': this.q.push({ dur: 0.3, start: () => { const p = G.players[e.p]; this.say('Odessa', `${nameOf(p.heroId)}'s turn${p.human ? '' : ' (AI teammate)'}.`, true); this.drawStatus(); } }); break;
+        case 'showdown': this.q.push({ dur: 1.6, start: () => { this.say('Odessa', HERO_LINES.showdown); SFX.unlock(); }, upd: u => { this.A.spire.position.y = 0.15 + 0.12 * ease(u); this.A.spire.scale.set(0.024 + 0.012 * u, 0.09 + 0.03 * u, 0.024 + 0.012 * u); this.A.glassMat.emissiveIntensity = 0.35 + 0.5 * u; } }); break;
         case 'showdownFail': this.q.push({ dur: 1.0, upd: u => { this.A.spire.position.y = 0.27 - 0.12 * ease(u); } }); break;
         case 'retry': case 'retryReflect': this.q.push({ dur: 0.4 }); break;
         case 'over': this.q.push({ dur: 0.1 }); break;
@@ -340,7 +361,7 @@ export class BoardGame {
   finish() {
     const G = this.G, won = G.over.won; this.ended = true; this.mode = 'over';
     this.hideCard();
-    if (won) { this.A.glassMat.color.set(0xfff1b0); this.A.glassMat.emissive.set(0xffb84d); this.A.glassMat.emissiveIntensity = 0.8; this.A.narrow.scale.setScalar(0.0001); for (let d = 0; d < 6; d++) { const a = districtAngle(d); burst(this.A, Math.sin(a) * 0.2, 0.15, Math.cos(a) * 0.2, DISTRICTS[d].color, 14, 0.14); } SFX.container(); }
+    if (won) { this.A.glassMat.color.set(0xfff1b0); this.A.glassMat.emissive.set(0xffb84d); this.A.glassMat.emissiveIntensity = 0.8; this.A.narrow.scale.setScalar(0.0001); for (let d = 0; d < 6; d++) { const a = districtAngle(d); burst(this.A, Math.sin(a) * 0.2, 0.15, Math.cos(a) * 0.2, DISTRICTS[d].color, 14, 0.14); } SFX.unlock(); SFX.cheer(); }
     else { this.A.narrow.scale.setScalar(1.6); SFX.ko(); }
     const s = G.stats;
     this.drawCard({ kind: won ? 'over' : 'lost', title: won ? 'Aurelia shines!' : 'The glass wins this round', text: (won ? HERO_LINES.win : HERO_LINES.lose.replace('The glass wins this round. ', '')) + `\n\nHelps: ${s.helps}   Gifts: ${s.gifts}   Heart: ${G.heart}   Turns: ${G.turn}` });
@@ -362,9 +383,9 @@ export class BoardGame {
     if (!P) return;
     const G = this.G, kind = P.kind === 'turn' ? 'turn' : P.kind;
     let text = P.text;
-    if (P.kind === 'turn') text = local ? (G.players.filter(q => q.human).length > 1 ? `${heroName(p.heroId)}'s player: pinch the die (or look at it) to roll. Or gift Glimmers first!` : 'Pinch the die (or look at it) to roll. Or gift Glimmers first!') : `${heroName(p.heroId)} (AI teammate) is taking a turn...`;
-    const sub = local ? 'Look at a choice and hold, or pinch.' : p.human ? `Waiting for ${heroName(p.heroId)}'s player` : `${heroName(p.heroId)} is deciding...`;
-    this.drawCard({ kind, title: P.title, text, sub: isMini ? (local ? 'Get ready... 10 seconds!' : `${heroName(p.heroId)} takes this one!`) : sub, hero: p.heroId });
+    if (P.kind === 'turn') text = local ? (G.players.filter(q => q.human).length > 1 ? `${nameOf(p.heroId)}'s player: pinch the die (or look at it) to roll. Or gift Glimmers first!` : 'Pinch the die (or look at it) to roll. Or gift Glimmers first!') : `${nameOf(p.heroId)} (AI teammate) is taking a turn...`;
+    const sub = local ? 'Look at a choice and hold, or pinch.' : p.human ? `Waiting for ${nameOf(p.heroId)}'s player` : `${nameOf(p.heroId)} is deciding...`;
+    this.drawCard({ kind, title: P.title, text, sub: isMini ? (local ? 'Get ready... 10 seconds!' : `${nameOf(p.heroId)} takes this one!`) : sub, hero: p.heroId });
     this.showCard();
     if (isMini) { this.hideButtons(); return; }
     this.setButtons(P.options, KIND_COLOR[kind] || '#ff4f8b', !local);
@@ -389,7 +410,7 @@ export class BoardGame {
       g.save(); rrect(g, 16, 16, W - 32, H - 32, 44); g.clip(); g.fillStyle = col; g.fillRect(16, 16, W - 32, 140); g.restore();
       g.lineWidth = 8; g.strokeStyle = col; rrect(g, 16, 16, W - 32, H - 32, 44); g.stroke();
       g.fillStyle = 'rgba(255,255,255,0.25)'; g.beginPath(); g.arc(100, 86, 52, 0, 7); g.fill(); drawIcon(g, KIND_ICON[kind] || 'glim', 100, 86, 64, '#ffffff');
-      if (hero && POWERS[hero]) { g.fillStyle = hex(POWERS[hero].color); g.beginPath(); g.arc(W - 90, 86, 34, 0, 7); g.fill(); g.lineWidth = 6; g.strokeStyle = '#fff'; g.stroke(); }
+      if (hero) { g.fillStyle = hex(colorOf(hero)); g.beginPath(); g.arc(W - 90, 86, 34, 0, 7); g.fill(); g.lineWidth = 6; g.strokeStyle = '#fff'; g.stroke(); }
       fitText(g, title, 172, 46, W - 172 - (hero ? 150 : 60), 84, 60, 800, '#ffffff');
       const parts = String(text).split('\n\n');
       let y = 186; parts.forEach((ptxt, i) => { y += fitText(g, ptxt, 60, y, W - 120, i === 0 ? (parts.length > 1 ? 280 : 400) : 120, i === 0 ? 50 : 40, i === 0 ? 600 : 700, i === 0 ? INK : '#5b4bb0') + 18; });
@@ -407,8 +428,8 @@ export class BoardGame {
       G.players.forEach((p, i) => {
         const on = i === G.cur && !G.over;
         if (on) { rrect(g, 24, y - 6, W - 48, 70, 20); g.fillStyle = '#fff0f6'; g.fill(); }
-        g.fillStyle = hex((POWERS[p.heroId] || POWERS.ribbon).color); g.beginPath(); g.arc(62, y + 29, 22, 0, 7); g.fill();
-        g.fillStyle = INK; g.font = `${on ? 800 : 700} 40px ${FONT}`; const nm = heroName(p.heroId); g.fillText(nm, 100, y + 6); const nw = g.measureText(nm).width;
+        g.fillStyle = hex(colorOf(p.heroId)); g.beginPath(); g.arc(62, y + 29, 22, 0, 7); g.fill();
+        g.fillStyle = INK; g.font = `${on ? 800 : 700} 40px ${FONT}`; const nm = nameOf(p.heroId); g.fillText(nm, 100, y + 6); const nw = g.measureText(nm).width;
         g.font = `700 26px ${FONT}`; g.fillStyle = on ? '#d9367a' : '#6a7690'; g.fillText(this.isLocalHuman(p) ? 'YOU' : this.isAI(p) ? 'AI' : 'FRIEND', 100 + nw + 14, y + 18);
         drawIcon(g, 'glim', W - 150, y + 29, 38, '#e0a800'); g.fillStyle = INK; g.font = `800 42px ${FONT}`; g.fillText(String(V.glim[i]), W - 120, y + 6);
         y += 80;
@@ -449,13 +470,14 @@ export class BoardGame {
     if (this.bus === coreBus) { try { storySay(text, who); } catch (e) { /* speech optional */ } }
     else this.bus.emit('say', { who, text, secs: Math.min(9, 2.5 + text.length * 0.055) });
   }
-  sfx(k) { if (k === 'pop') SFX.spark(); else if (k === 'match') SFX.container(); else SFX.select(); }
+  sfx(k) { if (k === 'pop') SFX.spark(); else if (k === 'match') SFX.container(); else if (k === 'flick') SFX.whoosh(null, 1, 0.9); else if (k === 'bump') SFX.punch(); else if (k === 'fall') SFX.boing(); else SFX.select(); }
   stats() { /* reserved hook for analytics */ }
 
   // ---------------- networking (host-authoritative) ----------------
   wireHost() {
     const n = this.net;
-    n.onJoin = (id, hero) => { const seat = this.G.players.find(p => p.human && p.owner === 'remote') || this.G.players.find(p => !p.human && p.slot !== 0); if (!seat) return; seat.human = true; seat.owner = id; this.say('Odessa', `A friend joined as ${heroName(seat.heroId)}!`, true); this.drawStatus(); this.broadcast([]); };
+    n.onAgain = () => this.broadcast([]);
+    n.onJoin = (id, hero) => { const seat = this.G.players.find(p => p.human && p.owner === 'remote') || this.G.players.find(p => !p.human && p.slot !== 0); if (!seat) return; seat.human = true; seat.owner = id; this.say('Odessa', `A friend joined as ${nameOf(seat.heroId)}!`, true); this.drawStatus(); this.broadcast([]); };
     n.onLeave = id => { for (const p of this.G.players) if (p.owner === id) { p.owner = null; p.human = false; } this.drawStatus(); this.broadcast([]); if (this.mode === 'wait') this.mode = 'idle'; };
     n.onAction = m => { const p = this.actingPlayer(); if (!p || p.owner !== m.id) return; if (!['act', 'choose', 'miniResult'].includes(m.fn)) return; if (m.arg !== undefined && m.arg !== null && typeof m.arg !== 'number' && typeof m.arg !== 'string' && typeof m.arg !== 'boolean' && (typeof m.arg !== 'object' || JSON.stringify(m.arg).length > 2000)) return; this.mode = 'idle'; this.hideButtons(); this.apply(m.fn, m.arg); };
   }

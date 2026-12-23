@@ -16,7 +16,11 @@ export const PALETTES = {
   shatterbelt: [0xff9a3d, 0x2f4a7a, 0xd8e2ee, 0x6fd3ff, 0xffd24a, 0x9aa7b8, 0xe0574a, 0x24324f],
   lumen:       [0x2de2ff, 0xff4fd8, 0x203058, 0xf3f6ff, 0x9b7bff, 0x3cffb0, 0x16223f, 0xffe066],
   mudlark:     [0xd9773e, 0xc9a25a, 0x7d8f45, 0xf1e1c2, 0x9c5a3a, 0x5f7f86, 0xe6b8a0, 0x6a4a35],
-  paradox:     [0xc8a2ff, 0x8fe3c8, 0xff9ec2, 0xf7f1e3, 0x2b2258, 0xf2c14e, 0x6c8cff, 0xffffff]
+  paradox:     [0xc8a2ff, 0x8fe3c8, 0xff9ec2, 0xf7f1e3, 0x2b2258, 0xf2c14e, 0x6c8cff, 0xffffff],
+  metro:       [0x2f3e5c, 0x8a8f98, 0xb8483c, 0xe8e2d6, 0x4a6b5a, 0xc99a4a, 0x6b4a3a, 0x24262e],
+  ocean:       [0xf2b134, 0x1f4f6e, 0xe8edf2, 0xd9534f, 0x2f7f86, 0x8a9aa8, 0x3a5a40, 0x16263a],
+  summit:      [0xd8432f, 0x2f6b4f, 0x3a5f8f, 0xf2c14e, 0x6b5a4a, 0xe8edf2, 0x7a4a8a, 0x2c2f3a],
+  orbit:       [0xf2f4f8, 0xe8772e, 0x2f4a7a, 0xc9d1dc, 0x6fd3ff, 0x8a93a6, 0xf2c14e, 0x1c2438]
 };
 
 // ---------------------------------------------------------------- roster (all original)
@@ -37,7 +41,11 @@ export const ROSTER = {
   lumi:   { name: 'Lumi',        age: 'adult', build: 'avg',   skin: 3, hair: 'plum',   style: 'pony',  top: 6, bottom: 2 },
   hollis: { name: 'Hollis',      age: 'elder', build: 'broad', skin: 2, hair: 'white',  style: 'short', top: 5, bottom: 7, beard: true, cane: true },
   ana:    { name: 'Ana',         age: 'adult', build: 'avg',   skin: 5, hair: 'black',  style: 'puffs', top: 3, bottom: 1, wheelchair: true },
-  ezra:   { name: 'Ezra',        age: 'kid',   build: 'avg',   skin: 0, hair: 'blond',  style: 'short', top: 2, bottom: 7, backpack: 0 }
+  ezra:   { name: 'Ezra',        age: 'kid',   build: 'avg',   skin: 0, hair: 'blond',  style: 'short', top: 2, bottom: 7, backpack: 0 },
+  dana:   { name: 'Officer Dana',  age: 'adult', build: 'avg',   skin: 3, hair: 'black',  style: 'bun',   top: 0, bottom: 0, hat: 0 },
+  marlo:  { name: 'Captain Marlo', age: 'adult', build: 'broad', skin: 2, hair: 'grey',   style: 'short', top: 0, bottom: 1, hat: 1, beard: true },
+  tenzin: { name: 'Ranger Tenzin', age: 'adult', build: 'avg',   skin: 3, hair: 'black',  style: 'crop',  top: 1, bottom: 4, hat: 4, backpack: 0 },
+  nova:   { name: 'Commander Nova', age: 'adult', build: 'slim', skin: 4, hair: 'black',  style: 'puffs', top: 0, bottom: 0, scarf: 1 }
 };
 export const ROSTER_IDS = Object.keys(ROSTER);
 

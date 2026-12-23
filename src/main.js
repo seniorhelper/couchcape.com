@@ -133,7 +133,9 @@ async function boot() {
   if (qTier) applyQuality();
   setActiveWorld('aurelia');
   try { missions = new Missions({ scene, camera, seat, rig, gaze, heart, say, progress, flight, way, raids, DEST, LEVELS, levels: levelBuilt, hop, getState: () => state, getWorld: () => activeWorld, getRun: () => run }); } catch (e) { console.warn('missions failed', e); } // missions
-  await loadExt(); extCall('onWorld', activeWorld); refreshDestinations();
+  await loadExt();
+  try { const en = await import('./enemies.js'); if (en.setFx && sys.fx) en.setFx(sys.fx); } catch (e) { console.warn('setFx failed', e); }
+  extCall('onWorld', activeWorld); refreshDestinations();
   state = 'title';
   document.getElementById('enterXR').dataset.ready = '1'; checkXR();
 }
@@ -193,6 +195,7 @@ function refreshDestinations() {
 function hop(dest) {
   if (dest.world && dest.world !== 'aurelia' && window.VRPass && !VRPass.ok(dest.world)) { VRPass.ask(t => bus.emit('toast', t), renderer.xr.getSession()); return; }
   if (dest.world && dest.world !== 'aurelia') { const why = worldLock(dest.world); if (why) { bus.emit('toast', why); return; } }
+  if (dest.world && dest.world !== 'aurelia' && LEVELS[dest.world] && LEVELS[dest.world].preload) { try { LEVELS[dest.world].preload(renderer); } catch (e) {} }
   if (dest.world && dest.world !== 'aurelia' && !dest.keepWorld) { ensureLevel(dest.world); dest = DEST['world:' + dest.world]; }
   way.go(dest);
 }
@@ -213,7 +216,7 @@ function activate(fromHand) {
   if (h && h.userData.glimmer) { if (glims.rescue(h)) heart.addShard(); return; }
   if (h && h.userData.portal) { SFX.select(); hop(DEST['world:' + h.userData.portal]); return; }
   if (h && h.userData.beacon && run) { run.useBeacon(); return; }
-  if (h && h.userData.plaque) { say(`${h.userData.plaqueTitle ? h.userData.plaqueTitle + ': ' : ''}${h.userData.plaque}`, 'How your brain got tricked', 9); h.userData.dwellTime = 99; setTimeout(() => { h.userData.dwellTime = 1.6; }, 12000); return; }
+  if (h && h.userData.plaque) { say(`${h.userData.plaqueTitle ? h.userData.plaqueTitle + ': ' : ''}${h.userData.plaque}`, h.userData.plaqueWho || 'How your brain got tricked', 9); h.userData.dwellTime = 99; setTimeout(() => { h.userData.dwellTime = 1.6; }, 12000); return; }
   if (h && h.userData.piece && run) { const m = run.pieces.find(p => p === h); if (m) run.collectPiece(m); return; }
   if (state === 'board' && board) { if (board.activate(h)) return; return; }
   if (state !== 'play') return;
@@ -261,7 +264,7 @@ function pickHero(id) {
   say(LINES.picked(heroName(id)));
   state = 'play'; net.out.h = id; extCall('onHero', id);
   setTimeout(() => say(LINES.wayfinder), 6500);
-  setTimeout(() => bus.emit('toast', sys.gestures ? 'Tap your wrist for the menu. Both hands forward to fly, or rest a fist on the armrest.' : 'Hands can rest: squeeze a fist to fly. Thumb + middle finger opens the map.'), 11000);
+  setTimeout(() => bus.emit('toast', sys.gestures ? 'Tap your wrist for the menu. Hold one hand flat, palm down, to fly.' : 'Hands can rest: squeeze a fist to fly. Thumb + middle finger opens the map.'), 11000);
   if (Object.keys(LEVELS).length) setTimeout(() => say(LINES.seams), 16000);
   refreshDestinations();
 }
@@ -278,7 +281,7 @@ function startBoard() {
   board.setup({ heroId });
 }
 bus.on('boardLeave', () => stopBoard());
-bus.on('boardEnd', ({ won }) => { if (won) heart.addShard(); say(won ? 'What a team! Aurelia shines because you all gave.' : 'The glass won this round. Want a rematch? Open your palm and pick Board Game.'); });
+bus.on('boardEnd', ({ won }) => { if (won) heart.addShard(); say(won ? 'What a team! Aurelia shines because you all gave.' : 'The glass won this round. Want a rematch? Tap your wrist and pick Board Game.'); });
 function stopBoard() { if (board) board.stop(); state = 'play'; }
 
 // ---------- story / mission events ----------
@@ -476,7 +479,7 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
 addEventListener('pagehide', () => net.leave());
 document.addEventListener('visibilitychange', () => { if (document.hidden && state !== 'title' && !renderer.xr.isPresenting) menus.open('pause'); });
 
-net.avatar = id => buildHero(HERO_ORDER.includes(id) ? id : 'ribbon');
+net.avatar = id => buildHero(HERO_ORDER.includes(id) ? id : 'ribbon', { lod: 1 });
 
 // ---------- auto quality guard ----------
 let qTier = settings.perfMode ? 1 : 0, qAcc = 0, qN = 0, qCool = 6;

@@ -4,16 +4,45 @@
 import * as THREE from 'three';
 import { bus, settings, DIFF } from './core.js';
 import { SFX } from './audio.js';
+import { react, kindOf } from './enemies.js';
 
-export const LEVEL_IDS = ['shatterbelt', 'lumen', 'mudlark', 'paradox'];
-export const MINIBOSS_KIND = { shatterbelt: 'foreman', lumen: 'duchess', mudlark: 'golem', paradox: 'distorter' };
+// Levels. The first four keep their order (world offsets depend on it); new ones go at the end.
+export const LEVEL_IDS = ['shatterbelt', 'lumen', 'mudlark', 'paradox', 'metro', 'ocean', 'summit', 'orbit'];
+// A world is "cleared" (bus 'worldCleared') like this:
+//   1. built.goals [{id,label,done}] present: when every goal is done (missions mark goals by id; a level may set done itself).
+//      Safety net: 4 different missions of that world also clears it, so an unmarked goal can never block a player.
+//   2. else raids / miniBoss present: the original zones -> mini-boss flow.
+//   3. else (no goals, raids or miniBoss): when 3 missions of that world are complete.
+// Mission ids for the newer worlds are '<worldId>-<name>', which is how they are counted.
+let levelCache = null, activeId = null; // set by progress.js so a level with dispose() can be released and rebuilt
+export function setLevelCache(cache, getActive) { levelCache = cache; activeId = getActive; }
+export const MINIBOSS_KIND = { shatterbelt: 'foreman', lumen: 'duchess', mudlark: 'golem', paradox: 'distorter', metro: 'foreman', ocean: 'distorter', summit: 'golem', orbit: 'duchess' }; // built.miniBoss.kind overrides
 let MB = null; export async function loadMiniBossArt() { try { MB = (await import('./art/minibosses.js')).MINIBOSSES; } catch (e) { console.warn('miniboss art missing', e); } }
 
 export async function loadLevels() {
   const out = {};
   const mods = await Promise.allSettled(LEVEL_IDS.map(id => import(`./levels/${id}.js`)));
-  mods.forEach((m, i) => { if (m.status === 'fulfilled' && m.value.LEVEL) out[LEVEL_IDS[i]] = m.value.LEVEL; else console.warn('level not available:', LEVEL_IDS[i], m.reason || ''); });
+  mods.forEach((m, i) => { if (m.status === 'fulfilled' && m.value.LEVEL) out[LEVEL_IDS[i]] = safeLevel(m.value.LEVEL); else console.warn('level not available:', LEVEL_IDS[i], m.reason || ''); });
   return out;
+}
+
+// A level that throws while building must not break travel: you arrive on an empty platform instead.
+function safeLevel(L) {
+  return Object.assign({}, L, {
+    build(scene, offset, ctx) {
+      let built = null;
+      try { built = L.build.call(L, scene, offset, ctx); } catch (e) { console.warn('level build failed', L.id, e); }
+      if (!built) {
+        const root = new THREE.Group(); root.position.copy(offset);
+        const pad = new THREE.Mesh(new THREE.CylinderGeometry(14, 12, 1.5, 40), new THREE.MeshStandardMaterial({ color: 0x8b93a6, roughness: 0.9 })); pad.position.y = -2; root.add(pad); scene.add(root);
+        built = { root, broken: true };
+        bus.emit('toast', 'This world is not ready yet. Tap your wrist to pick another.');
+      }
+      if (!built.arrival) built.arrival = { pos: offset.clone().add(new THREE.Vector3(0, 4, 20)), look: offset.clone().add(new THREE.Vector3(0, 4, -20)) };
+      for (const k of ['raids', 'rescues', 'secrets', 'facts']) if (!Array.isArray(built[k])) built[k] = [];
+      return built;
+    }
+  });
 }
 
 // ---------- Seam Beacon: diegetic "next zone" portal you look at and pinch ----------
@@ -50,8 +79,9 @@ export class MiniBoss {
       cores = [[0, 6.2, 1.6], [0, 9.4, 0.6]].map(p => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.9, 20, 14), coreMat()); m.position.set(...p); this.g.add(m); return m; });
     }
     const self = this;
-    this.targets = cores.map((m, i) => ({ i, obj: m, pos: new THREE.Vector3(), alive: true, radius: 1.4, hp: need,
-      hit() { if (!this.alive) return; this.hp--; SFX.freeze(); self.heart.addSparks(3);
+    this.targets = cores.map((m, i) => ({ i, obj: m, pos: new THREE.Vector3(), alive: true, radius: 1.4, hp: need, cd: 0,
+      hit(power, info) { if (!this.alive || this.cd > 0) return; this.cd = 0.3; this.hp--; SFX.freeze(); self.heart.addSparks(3); // cd: a held stream counts a few times a second, not every frame
+        react(kindOf(power, info), this.pos, 1.1);
         if (this.hp <= 0) { this.alive = false; m.scale.multiplyScalar(0.7); if (m.material && m.material.emissiveIntensity !== undefined) m.material.emissiveIntensity = 0.1; bus.emit('toast', 'Core sealed!'); if (self.targets.every(t => !t.alive)) self.win(); } } }));
     this.scene.add(this.g); this.active = true; this.t = 0; this.fire = 3; this.name = name;
     bus.emit('toast', `${name} appears! Seal both glowing cores.`);
@@ -60,7 +90,7 @@ export class MiniBoss {
   update(dt, time, head) {
     if (!this.g) return;
     if (this.art) this.art.update(dt, time);
-    for (const t of this.targets) t.obj.getWorldPosition(t.pos);
+    for (const t of this.targets) { t.obj.getWorldPosition(t.pos); if (t.cd > 0) t.cd -= dt; }
     if (!this.active) { this.g.position.y += dt * 1.5; return; }
     this.t += dt; this.g.lookAt(head.x, this.g.position.y, head.z);
     this.fire -= dt;
@@ -79,7 +109,12 @@ export class MiniBoss {
 export class WorldRun {
   constructor(scene, def, built, ctx) {
     this.scene = scene; this.def = def; this.w = built; this.ctx = ctx; // ctx: {raids, glims, heart, say, miniBoss}
-    this.zone = 0; this.beacon = null; this.pieces = []; this.done = false;
+    this.zone = 0; this.beacon = null; this.pieces = []; this.done = false; this.bossDone = false; this.checkT = 1;
+    // goals (see the clear rule at the top); progress from earlier visits is restored
+    this.goals = Array.isArray(built.goals) && built.goals.length ? built.goals : null;
+    const saved = ((ctx.progress.goals || (ctx.progress.goals = {}))[def.id] || []);
+    for (const g of this.goals || []) if (saved.includes(g.id)) g.done = true;
+    this.seen = new Set((this.goals || []).filter(g => g.done).map(g => g.id));
     // secrets
     (built.secrets || []).forEach((p, i) => {
       const key = `${def.id}:${i}`; if (ctx.progress.pieces.includes(key)) return;
@@ -96,7 +131,24 @@ export class WorldRun {
     // rescues
     (built.rescues || []).forEach((p, i) => ctx.glims.spawn(`${def.id}-${i}`, p, def.color || '#7cf4ff'));
   }
+  missionCount() { const p = this.def.id + '-'; let n = 0; for (const id of this.ctx.progress.medals || []) if (id.startsWith(p)) n++; return n; }
+  goalsLeft() { return this.goals ? this.goals.filter(g => !g.done) : []; }
+  checkGoals() {
+    const P = this.ctx.progress, cleared = P.worlds.includes(this.def.id);
+    if (this.goals) {
+      for (const g of this.goals) if (g.done && !this.seen.has(g.id)) {
+        this.seen.add(g.id); (P.goals[this.def.id] || (P.goals[this.def.id] = [])).push(g.id); bus.emit('saveProgress');
+        bus.emit('toast', `Goal done: ${g.label || g.id} (${this.seen.size}/${this.goals.length})`);
+      }
+    }
+    if (this.done || cleared) return;
+    const empty = !this.goals && !this.w.raids.length && !this.w.miniBoss;
+    if (this.goals && !this.goalsLeft().length) this.finish();
+    else if (this.goals && this.missionCount() >= 4) this.finish(true);
+    else if (empty && !this.w.broken && this.missionCount() >= 3) this.finish(true);
+  }
   startZone() {
+    if (this.ctx.miniBoss.active) return;
     const z = this.w.raids[this.zone];
     if (!z) return this.startMiniBoss();
     // keep the fight within reach (aim assist ~160 m; comfortable ~45 m): pull far zone centers toward the player
@@ -131,20 +183,37 @@ export class WorldRun {
   }
   arrivedAtZone() { if (this.w.raids[this.zone]) this.startZone(); else if (!this.done) this.startMiniBoss(); }
   startMiniBoss() {
-    const mb = this.w.miniBoss; if (!mb) { this.finish(); return; }
-    this.ctx.miniBoss.start(mb.center, mb.name || 'Mini-boss', MINIBOSS_KIND[this.def.id]);
-    this.ctx.say(`${mb.name}! ${this.w.lesson ? '' : ''}Seal its cores.`);
+    const mb = this.w.miniBoss;
+    if (!mb || this.bossDone) {
+      if (this.goals) { const left = this.goalsLeft(); if (left.length) this.ctx.say(`Still to do: ${left.map(g => g.label || g.id).join(', ')}. Tap your wrist and pick Missions.`, 'Odessa', 8); return; }
+      if (mb || this.w.raids.length) this.finish();
+      return;
+    }
+    this.ctx.miniBoss.start(mb.center, mb.name || 'Mini-boss', mb.kind || MINIBOSS_KIND[this.def.id]);
+    this.ctx.say(`${mb.name || 'A rogue machine'}! Seal its cores.`);
   }
-  finish() { this.done = true; this.ctx.say(this.w.lesson || 'World restored!', 'Odessa', 7); bus.emit('worldCleared', this.def.id); }
+  finish(force = false) {
+    if (this.done) return;
+    this.bossDone = true;
+    if (!force && this.goals && this.goalsLeft().length) { this.ctx.say(`Great work! Still to do: ${this.goalsLeft().map(g => g.label || g.id).join(', ')}.`, 'Odessa', 7); return; }
+    this.done = true; this.ctx.say(this.w.lesson || 'World restored!', 'Odessa', 7); bus.emit('worldCleared', this.def.id);
+  }
   collectPiece(m) {
     this.scene.remove(m); this.pieces.splice(this.pieces.indexOf(m), 1); // pieces share pieceGeo/pieceMat (module-level): never disposed here
     this.ctx.progress.pieces.push(m.userData.piece); this.ctx.heart.addShard(); SFX.container(); bus.emit('toast', 'Heart Piece found!'); bus.emit('saveProgress');
   }
   update(dt, t, head) {
-    if (this.w.update) this.w.update(dt, t);
+    if (this.w.update) this.w.update(dt, t, head);
+    this.checkT -= dt; if (this.checkT <= 0) { this.checkT = 0.5; this.checkGoals(); }
     if (this.beacon) this.beacon.update(t);
     for (const m of this.pieces) { m.rotation.y += dt * 1.2; if (m.position.distanceToSquared(head) < 9) { this.collectPiece(m); break; } }
   }
   get gazeTargets() { const a = this.pieces.concat(this.plaques); if (this.beacon) a.push(this.beacon); return a; }
-  dispose() { if (this.pad) { this.scene.remove(this.pad); this.pad.geometry.dispose(); this.pad.material.dispose(); this.pad = null; } if (this.beacon) { this.scene.remove(this.beacon); this.beacon.traverse(c => { if (c.geometry) c.geometry.dispose(); if (c.material && c.material.dispose) c.material.dispose(); }); this.beacon = null; } for (const m of this.pieces) this.scene.remove(m); this.pieces = []; }
+  dispose() { if (this.pad) { this.scene.remove(this.pad); this.pad.geometry.dispose(); this.pad.material.dispose(); this.pad = null; } if (this.beacon) { this.scene.remove(this.beacon); this.beacon.traverse(c => { if (c.geometry) c.geometry.dispose(); if (c.material && c.material.dispose) c.material.dispose(); }); this.beacon = null; } for (const m of this.pieces) this.scene.remove(m); this.pieces = [];
+    // release a level that knows how to clean up, only when we really left it (main rebuilds it on the next visit)
+    if (this.w.dispose && levelCache && levelCache[this.def.id] === this.w && activeId && activeId() !== this.def.id) {
+      try { this.w.dispose(); } catch (e) { console.warn('level dispose failed', this.def.id, e); }
+      if (this.w.root) this.scene.remove(this.w.root);
+      delete levelCache[this.def.id];
+    } }
 }

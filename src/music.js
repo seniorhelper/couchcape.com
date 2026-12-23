@@ -1,6 +1,7 @@
 // CouchCape original generative music + ambience. WebAudio only, no audio files, nothing sampled or copied.
 // API: new Music(() => audioCtx|null); setTheme(name, instant?); setIntensity(0..1); setVolume(v);
-//      duck(amount 0..1, secs); stop(); update(dt). Themes: aurelia board shatterbelt lumen mudlark paradox boss.
+//      duck(amount 0..1, secs); stop(); update(dt). Themes: aurelia board shatterbelt lumen mudlark paradox boss
+//      metro ocean summit orbit. A theme listed in assets/music/index.json loops assets/music/<theme>.mp3 instead.
 // Scheduler: setInterval(25 ms) + AudioContext clock, 120 ms lookahead; update(dt) also pumps (XR frame loop safe).
 const MID = (m) => 440 * Math.pow(2, (m - 69) / 12);
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -32,7 +33,24 @@ const INST = {
     const g = c.createGain(), p = g.gain, a = Math.min(1.1, d * 0.4), pk = v * 0.05;
     p.setValueAtTime(0, t); p.linearRampToValueAtTime(pk, t + a); p.setValueAtTime(pk, t + d); p.linearRampToValueAtTime(0, t + d + 1.4);
     g.connect(out); const lp = LP(c, Math.min(f * 2.6, 1300), 0.3, g), e = t + d + 1.45;
-    O(c, 'sawtooth', f, t, e, lp, 1, -7); O(c, 'sawtooth', f, t, e, lp, 1, 7); O(c, 'sine', f * 0.5, t, e, lp, 0.6);
+    lp.frequency.setValueAtTime(Math.min(f * 1.6, 800), t); lp.frequency.linearRampToValueAtTime(Math.min(f * 3.2, 1700), t + d * 0.6); lp.frequency.linearRampToValueAtTime(Math.min(f * 2, 1000), t + d + 1.4);
+    O(c, 'sawtooth', f, t, e, lp, 0.8, -9); O(c, 'sawtooth', f, t, e, lp, 0.8, 9); O(c, 'triangle', f * 2, t, e, lp, 0.18, 3); O(c, 'sine', f * 0.5, t, e, lp, 0.6);
+  },
+  strings(c, t, f, d, v, out) { // bowed ensemble: slow swell, three detuned saws with vibrato
+    const g = c.createGain(), p = g.gain, pk = v * 0.036, a = Math.min(0.7, d * 0.45), e = t + d + 0.7;
+    p.setValueAtTime(0, t); p.linearRampToValueAtTime(pk, t + a); p.linearRampToValueAtTime(pk * 0.8, t + d); p.linearRampToValueAtTime(0, t + d + 0.65);
+    g.connect(out); const lp = LP(c, Math.min(f * 4, 3000), 0.4, g);
+    for (const det of [-11, 1, 10]) { const o = O(c, 'sawtooth', f, t, e, lp, 1, det), l = vib(c, o, t, 4.6 + det * 0.03, 6, 0.6); l.stop(e); }
+  },
+  choir(c, t, f, d, v, out) { // airy "aah": saws through two vowel formants
+    const g = c.createGain(), p = g.gain, pk = v * 0.075, a = Math.min(1.4, d * 0.45), e = t + d + 1.5;
+    p.setValueAtTime(0, t); p.linearRampToValueAtTime(pk, t + a); p.setValueAtTime(pk, t + d); p.linearRampToValueAtTime(0, t + d + 1.4);
+    g.connect(out); const a1 = LP(c, 700, 5, g, 'bandpass'), a2 = LP(c, 1150, 6, g, 'bandpass');
+    for (const det of [-8, 8]) { const o = O(c, 'sawtooth', f, t, e, a1, 1, det); o.connect(a2); const l = vib(c, o, t, 5, 9, 0.9); l.stop(e); }
+  },
+  epiano(c, t, f, d, v, out) { // soft electric piano
+    const g = envG(c, t, 0.006, v * 0.15, d + 0.5, out), e = t + d + 0.6; O(c, 'sine', f, t, e, g); O(c, 'sine', f * 2, t, e, g, 0.16);
+    const h = envG(c, t, 0.004, v * 0.04, 0.18, out); O(c, 'sine', f * 7, t, t + 0.25, h);
   },
   sine(c, t, f, d, v, out) { // slow soft sine (Shepard layer, drones)
     const g = c.createGain(), p = g.gain, a = Math.min(1.0, d * 0.35), pk = v * 0.075;
@@ -156,7 +174,7 @@ function song(name, o) { o.sd = 60 / o.bpm / 4; o.name = name; SONGS[name] = o; 
     bpm: 84, spb: 16, bars: 8, wet: 0.5, amb: [{ f: 520, q: 0.5, g: 0.05, fm: [[0.07, 220]], am: [[0.11, 0.5]] }, { f: 2600, q: 0.7, g: 0.012, am: [[0.05, 0.6]] }],
     tick(M, S, t, g, bar, sib, loop, I) {
       const sd = this.sd, c = CH[bar];
-      if (sib === 0) { for (const p of c.pad) M.n(S, 'pad', t, p, sd * 16, 0.8, 'c', 2); M.n(S, 'bass', t, c.r, sd * 7, 0.8); }
+      if (sib === 0) { for (const p of c.pad) M.n(S, 'pad', t, p, sd * 16, 0.8, 'c', 2); M.n(S, 'bass', t, c.r, sd * 7, 0.8); if (bar >= 4) M.n(S, 'strings', t, c.pad[2] + 12, sd * 15, 0.45, 'c', 2); }
       if (sib === 8) M.n(S, 'bass', t, c.r + 7, sd * 6, 0.5);
       if (sib % 2 === 0) M.n(S, 'pluck', t, c.arp[ARP[(g >> 1) % 8] % c.arp.length], sd * 8, sib === 0 ? 0.75 : 0.45, 'c', 2);
       if (loop % 3 !== 2) for (const n of MEL[bar]) if (n[0] === sib) { M.n(S, 'fl', t, n[1], n[2] * sd, 0.55); M.n(S, 'pluck', t, n[1], sd * 8, 0.5); }
@@ -231,7 +249,7 @@ function song(name, o) { o.sd = 60 / o.bpm / 4; o.name = name; SONGS[name] = o; 
     bpm: 98, spb: 16, bars: 8, wet: 0.5, amb: [{ f: 950, q: 0.8, g: 0.03, t: 'bandpass', fm: [[0.31, 260], [0.17, 160]], am: [[2.1, 0.25]] }, { hum: [82.4, 82.8], g: 0.018 }],
     tick(M, S, t, g, bar, sib, loop, I) {
       const sd = this.sd, c = CH[bar]; M.cut = 1100 + 1500 * I;
-      if (sib === 0) for (const p of c.pad) M.n(S, 'pad', t, p, sd * 16, 0.75, 'c', 2);
+      if (sib === 0) { for (const p of c.pad) M.n(S, 'pad', t, p, sd * 16, 0.75, 'c', 2); if (bar % 2 === 0) M.n(S, 'epiano', t, c.pad[3] + 12, sd * 6, 0.35, 'c', 2); }
       if (sib === 0 || sib === 10) M.n(S, 'bass', t, c.r, sd * 5, 0.85);
       const dense = I > 0.5;
       if (dense || sib % 2 === 0) { const k = AR[(dense ? g : g >> 1) % 8]; M.n(S, 'synth', t, c.pad[k % 4] + 12 * (k >> 2), sd * 3, sib % 4 === 0 ? 0.8 : 0.55, 'c', 2); }
@@ -308,7 +326,7 @@ function song(name, o) { o.sd = 60 / o.bpm / 4; o.name = name; SONGS[name] = o; 
     bpm: 124, spb: 16, bars: 8, wet: 0.35, amb: [{ f: 220, q: 0.6, g: 0.05, fm: [[0.1, 90]], am: [[0.13, 0.4]] }, { hum: [55, 55.3], g: 0.025 }],
     tick(M, S, t, g, bar, sib, loop, I) {
       const sd = this.sd, c = CH[bar];
-      if (sib === 0) { for (const p of c.pad) M.n(S, 'pad', t, p, sd * 16, 0.85, 'c', 2); M.n(S, 'bass', t, c.r, sd * 7, 0.95); }
+      if (sib === 0) { for (const p of c.pad) M.n(S, 'pad', t, p, sd * 16, 0.85, 'c', 2); M.n(S, 'bass', t, c.r, sd * 7, 0.95); M.n(S, 'strings', t, c.pad[2] + 12, sd * 15, 0.5, 'c', 2); if (I > 0.6 && !(bar & 1)) M.n(S, 'choir', t, c.pad[1] + 12, sd * 30, 0.5, 'x', 2); }
       if (sib === 8) M.n(S, 'bass', t, c.r + 7, sd * 6, 0.6);
       for (const n of MEL[bar]) if (n[0] === sib) { M.n(S, 'horn', t, n[1], n[2] * sd * 0.95, 0.75); M.n(S, 'pluck', t, n[1] + 12, sd * 4, 0.3, 'c', 2); }
       if (I > 0.08) {
@@ -320,6 +338,94 @@ function song(name, o) { o.sd = 60 / o.bpm / 4; o.name = name; SONGS[name] = o; 
         if (I > 0.55 && (sib === 6 || sib === 14)) M.n(S, 'kick', t, 0, 0.2, 0.45, 'x', 2);
         if (I > 0.5 && (bar & 3) === 3 && sib >= 12) M.n(S, 'tom', t, 110 - (sib - 12) * 8, 0.2, 0.55, 'x', 2);
         if (I > 0.7 && sib === 0 && (bar & 1) === 0) M.n(S, 'cym', t, 0, 2, 0.7, 'x', 2);
+      }
+    }
+  });
+}
+
+// METRO: confident city groove, electric piano chords, walking bass, brass hook on action
+{
+  const CH = [{ r: 38, pad: [53, 57, 60, 64] }, { r: 43, pad: [53, 59, 62, 64] }, { r: 36, pad: [52, 55, 59, 62] }, { r: 45, pad: [52, 55, 60, 64] }];
+  const WALK = [[0, 3, 7, 10], [0, 4, 7, 9], [0, 4, 7, 11], [0, 3, 7, 6]];
+  const HOOK = [[[0, 74, 3], [3, 77, 3], [6, 81, 6]], [[0, 79, 4], [6, 74, 4], [12, 76, 4]], [[0, 76, 3], [3, 79, 3], [6, 83, 8]], [[0, 81, 3], [4, 79, 3], [8, 76, 6]]];
+  song('metro', {
+    bpm: 100, spb: 16, bars: 8, swing: 0.16, wet: 0.3, trim: 1.3, amb: [{ f: 320, q: 0.4, g: 0.012, t: 'lowpass', am: [[0.07, 0.5]] }],
+    tick(M, S, t, g, bar, sib, loop, I) {
+      const sd = this.sd, c = CH[bar % 4];
+      if (sib === 0 || sib === 7 || sib === 10) for (const p of c.pad) M.n(S, 'epiano', t, p, sd * (sib === 0 ? 5 : 2), sib === 0 ? 0.6 : 0.36, 'c', 2);
+      if (sib % 4 === 0) M.n(S, 'bass', t, c.r + WALK[bar % 4][sib >> 2], sd * 3.4, 0.85);
+      if (sib % 4 === 2) M.n(S, 'shaker', t, 0, 0.1, 0.45, 'c', 2);
+      if (sib === 4 || sib === 12) M.n(S, 'wood', t, 700, 0.1, 0.35, 'c', 2);
+      if (sib === 0 && bar % 2 === 0) for (const p of c.pad) M.n(S, 'pad', t, p, sd * 30, 0.34, 'c', 2);
+      if (bar >= 4 && loop % 2 === 0) for (const n of HOOK[bar % 4]) if (n[0] === sib) M.n(S, 'epiano', t, n[1], n[2] * sd, 0.75);
+      if (I > 0.08) {
+        if (sib === 0 || sib === 8 || sib === 11) M.n(S, 'kick', t, 0, 0.2, 0.55, 'x');
+        if (sib === 4 || sib === 12) M.n(S, 'snare', t, 0, 0.15, 0.55, 'x');
+        if (sib % 2 === 1) M.n(S, 'shaker', t, 0, 0.1, 0.35, 'x', 2);
+        if (I > 0.45) for (const n of HOOK[bar % 4]) if (n[0] === sib) M.n(S, 'horn', t, n[1] - 12, n[2] * sd, 0.55, 'x');
+      }
+    }
+  });
+}
+
+// OCEAN: wide rolling 6/8 swell, strings and a high flute
+{
+  const CH = [{ r: 41, pad: [53, 57, 60, 67], arp: [65, 69, 72, 76] }, { r: 40, pad: [55, 60, 64, 67], arp: [64, 67, 72, 76] }, { r: 38, pad: [53, 57, 62, 65], arp: [62, 65, 69, 74] }, { r: 34, pad: [53, 58, 62, 65], arp: [62, 65, 70, 74] }];
+  const MEL = [[[0, 81, 6], [6, 84, 6]], [[0, 83, 4], [4, 79, 2], [6, 76, 6]], [[0, 77, 6], [6, 81, 6]], [[0, 82, 4], [4, 81, 2], [6, 77, 6]]];
+  const AR = [0, 1, 2, 3, 2, 1];
+  song('ocean', {
+    bpm: 66, spb: 12, bars: 8, wet: 0.65, amb: [{ f: 430, q: 0.3, g: 0.022, t: 'lowpass', am: [[0.1, 0.9]] }],
+    tick(M, S, t, g, bar, sib, loop, I) {
+      const sd = this.sd, c = CH[bar % 4];
+      if (sib === 0) { for (const p of c.pad) M.n(S, 'strings', t, p, sd * 12, 0.7, 'c', 2); M.n(S, 'bass', t, c.r, sd * 8, 0.8); }
+      if (sib % 2 === 0) M.n(S, 'pluck', t, c.arp[AR[sib >> 1]], sd * 6, sib === 0 ? 0.5 : 0.3, 'c', 2);
+      if (bar >= 4 || loop % 2 === 1) for (const n of MEL[bar % 4]) if (n[0] === sib) M.n(S, 'fl', t, n[1], n[2] * sd, 0.5);
+      if (I > 0.08) {
+        if (sib === 0) M.n(S, 'timp', t, 0, 0.8, 0.85, 'x');
+        if (sib === 6 || sib === 10) M.n(S, 'tom', t, 80, 0.3, 0.5, 'x');
+        if (sib % 2 === 0) M.n(S, 'pluck', t, c.arp[AR[sib >> 1]] + 12, sd * 2, 0.4, 'x', 2);
+        if (I > 0.5 && sib === 0) { M.n(S, 'cym', t, 0, 2, 0.6, 'x', 2); M.n(S, 'horn', t, c.pad[1] + 12, sd * 10, 0.7, 'x'); }
+      }
+    }
+  });
+}
+
+// SUMMIT: still and open in G, solo flute, harp, far choir
+{
+  const CH = [{ r: 43, pad: [55, 59, 62, 69] }, { r: 40, pad: [55, 59, 64, 66] }, { r: 36, pad: [55, 60, 64, 67] }, { r: 38, pad: [57, 62, 66, 69] }];
+  const MEL = [[[0, 79, 6], [8, 83, 4], [12, 86, 4]], [[0, 83, 10], [12, 81, 4]], [[0, 79, 4], [4, 76, 4], [8, 79, 8]], [[0, 81, 12]]];
+  song('summit', {
+    bpm: 60, spb: 16, bars: 8, wet: 0.72, amb: [{ f: 640, q: 1.6, g: 0.014, fm: [[0.09, 260]], am: [[0.13, 0.8]] }],
+    tick(M, S, t, g, bar, sib, loop, I) {
+      const sd = this.sd, c = CH[bar % 4];
+      if (sib === 0) { for (const p of c.pad) M.n(S, 'strings', t, p, sd * 16, 0.5, 'c', 2); M.n(S, 'drone', t, c.r, sd * 15, 0.55); }
+      if (sib === 0 && bar % 4 === 2) M.n(S, 'choir', t, c.pad[2] + 12, sd * 28, 0.55, 'c', 2);
+      if (sib % 4 === 0 && sib > 0) M.n(S, 'pluck', t, c.pad[(sib >> 2) - 1] + 12, sd * 10, 0.38, 'c', 2);
+      if (bar % 2 === 0 || loop % 2 === 1) for (const n of MEL[bar % 4]) if (n[0] === sib) M.n(S, 'fl', t, n[1], n[2] * sd, 0.55);
+      if (I > 0.08) {
+        if (sib === 0 || sib === 10) M.n(S, 'timp', t, 0, 0.8, 0.8, 'x');
+        if (sib % 2 === 0) M.n(S, 'pizz', t, c.pad[(sib >> 1) % 4], sd * 2, 0.55, 'x', 2);
+        if (I > 0.45 && sib === 0) M.n(S, 'horn', t, c.pad[1] + 12, sd * 12, 0.7, 'x');
+      }
+    }
+  });
+}
+
+// ORBIT: weightless, choir and glass bells, barely any pulse until danger
+{
+  const CH = [{ r: 36, pad: [55, 62, 64, 71] }, { r: 44, pad: [56, 60, 67, 70] }, { r: 41, pad: [57, 64, 67, 72] }, { r: 43, pad: [55, 62, 69, 71] }];
+  const P = [79, 83, 86, 88, 91, 95];
+  song('orbit', {
+    bpm: 52, spb: 16, bars: 8, wet: 0.85, amb: [{ hum: [65.4, 65.9, 130.8], g: 0.022, am: [[0.03, 0.5]] }],
+    tick(M, S, t, g, bar, sib, loop, I) {
+      const sd = this.sd, c = CH[(bar >> 1) & 3];
+      if (sib === 0 && !(bar & 1)) { for (const p of c.pad) M.n(S, 'choir', t, p, sd * 31, 0.5, 'c', 2); M.n(S, 'drone', t, c.r, sd * 30, 0.7); }
+      if (sib % 4 === 0 && S.rng() < 0.3) M.n(S, 'bell', t, P[(S.rng() * P.length) | 0], 4, 0.32, 'c', 2);
+      if (sib === 6 && bar % 2) M.n(S, 'epiano', t, c.pad[3] + 12, sd * 8, 0.35, 'c', 2);
+      if (I > 0.08) {
+        if (sib === 0 || sib === 8) M.n(S, 'pulse', t, 36, 1, 0.55, 'x');
+        if (sib % 2 === 0) M.n(S, 'synth', t, c.pad[(sib >> 1) % 4] + 12, sd * 2, 0.45, 'x', 2);
+        if (I > 0.5 && sib % 4 === 0) M.n(S, 'kick', t, 0, 0.2, 0.4, 'x');
       }
     }
   });
@@ -348,6 +454,16 @@ function buildAmb(c, M, spec, dest) {
 
 // ---------- Music ----------
 const BASE = 0.8; // overall headroom trim
+const PAN = { pluck: -0.35, fl: 0.2, bell: 0.45, mbox: 0.3, marimba: -0.25, synth: 0.3, epiano: -0.2, shaker: 0.5, wood: -0.5, pizz: -0.15, gtr: -0.25, horn: 0.15, lead: -0.1 };
+// Recorded tracks are listed in assets/music/index.json { "themes": ["metro", ...] } (read once), so a theme without a
+// file never causes a failed request.
+let tracks = null;
+function fileFor(name) {
+  if (!tracks) tracks = typeof fetch === 'function' && typeof Audio === 'function'
+    ? fetch('./assets/music/index.json').then(r => (r.ok ? r.json() : null)).then(j => new Set((j && j.themes) || [])).catch(() => new Set())
+    : Promise.resolve(new Set());
+  return tracks.then(set => (set.has(name) ? `./assets/music/${name}.mp3` : null));
+}
 export class Music {
   constructor(getCtx) {
     this.get = getCtx; this.ctx = null; this.vol = 0.8; this.inten = 0; this.tIn = 0; this.states = []; this.pending = null;
@@ -403,12 +519,38 @@ export class Music {
     const tr = song.trim || 1; S.g.gain.value = 0; if (instant || this.offline) S.g.gain.value = tr; else S.g.gain.setTargetAtTime(tr, t, 0.5);
     S.calm.connect(S.g); S.comb.connect(S.g); S.ambBus.connect(S.g); S.g.connect(this._sum); S.g.connect(S.send); S.send.gain.value = song.wet; S.send.connect(this._verbIn);
     S.amb = buildAmb(c, this, song.amb, S.ambBus); this.states.push(S); this._applyInt(true);
+    S.pans = new Map(); if (!this.offline) this._tryFile(S);
     if (!this.offline && !this._timer) this._timer = setInterval(() => this._pump(), 25);
+  }
+  // A recorded track replaces the generative one: same fade, duck and volume path; calm level follows intensity.
+  _tryFile(S) {
+    fileFor(S.name).then(url => {
+      if (!url || S.dead || !S.active) return;
+      try {
+        const el = new Audio(url); el.loop = true; el.preload = 'auto';
+        const node = this.ctx.createMediaElementSource(el); node.connect(S.g); S.el = el; S.elNode = node;
+        S.send.gain.value = 0; S.calm.disconnect(); S.comb.disconnect(); S.ambBus.disconnect();
+        el.play().catch(() => this._dropFile(S));
+      } catch (e) { this._dropFile(S); }
+    });
+  }
+  _dropFile(S) {
+    if (!S.el || S.dead) return;
+    try { S.el.pause(); S.elNode.disconnect(); } catch (e) { /* ignore */ }
+    S.el = S.elNode = null; S.calm.connect(S.g); S.comb.connect(S.g); S.ambBus.connect(S.g); S.send.gain.value = S.song.wet;
+  }
+  _dest(S, inst, layer) {
+    const bus = layer === 'x' ? S.comb : S.calm, pan = PAN[inst];
+    if (!pan || !this.ctx.createStereoPanner) return bus;
+    const key = inst + layer; let p = S.pans.get(key);
+    if (!p) { p = this.ctx.createStereoPanner(); p.pan.value = pan; p.connect(bus); S.pans.set(key, p); }
+    return p;
   }
   _cur() { for (let i = this.states.length - 1; i >= 0; i--) if (this.states[i].active) return this.states[i]; return null; }
   _kill(S, quick) {
     try { S.g.gain.cancelScheduledValues(0); S.g.gain.value = 0; S.g.disconnect(); S.send.disconnect(); S.calm.disconnect(); S.comb.disconnect(); S.ambBus.disconnect(); } catch (e) { /* ignore */ }
     if (S.amb) for (const n of S.amb.nodes) { try { n.stop(); } catch (e) { /* ignore */ } try { n.disconnect(); } catch (e) { /* ignore */ } }
+    if (S.el) { try { S.el.pause(); S.elNode.disconnect(); S.el.removeAttribute('src'); S.el.load(); } catch (e) { /* ignore */ } S.el = S.elNode = null; }
     S.amb = null; S.dead = true;
   }
   stop() {
@@ -424,14 +566,16 @@ export class Music {
   _voice(t, d, prio) {
     const s = this.vs, e = this.ve; let c = 0;
     for (let i = 0; i < this.vn;) { if (e[i] < t - 0.05) { this.vn--; s[i] = s[this.vn]; e[i] = e[this.vn]; continue; } if (s[i] <= t + 1e-4) c++; i++; }
-    if (c >= (prio > 1 ? 18 : 24) || this.vn >= 500) { this.stats.dropped++; return false; }
+    if (c >= (prio > 1 ? 24 : 32) || this.vn >= 500) { this.stats.dropped++; return false; }
     s[this.vn] = t; e[this.vn] = t + d; this.vn++; if (c + 1 > this.stats.peakVoices) this.stats.peakVoices = c + 1; return true;
   }
   n(S, inst, t, midi, dur, vel, layer, prio) {
     const jit = S.song.jit || 0, rn = this.rng;
     t += (rn() - 0.5) * (0.012 + jit * 2); if (t < this.ctx.currentTime) t = this.ctx.currentTime;
-    if (!this._voice(t, dur + (inst === 'pad' || inst === 'sine' ? 1.4 : inst === 'drone' ? 2 : 0.2)-(inst === 'pad' || inst === 'sine' || inst === 'drone' ? 0 : dur * 0.3), prio || 1)) return;
-    INST[inst](this.ctx, t, inst === 'tom' || inst === 'wood' ? midi : MID(midi), dur, vel * (0.9 + rn() * 0.2), layer === 'x' ? S.comb : S.calm, this);
+    if (S.el) return; // a recorded track is playing
+    const long = inst === 'pad' || inst === 'sine' || inst === 'choir' || inst === 'strings';
+    if (!this._voice(t, dur + (long ? 1.4 : inst === 'drone' ? 2 : 0.2) - (long || inst === 'drone' ? 0 : dur * 0.3), prio || 1)) return;
+    INST[inst](this.ctx, t, inst === 'tom' || inst === 'wood' ? midi : MID(midi), dur, vel * (0.9 + rn() * 0.2), this._dest(S, inst, layer === 'x' ? 'x' : 'c'), this);
   }
   _pump(look) {
     const c = this.ctx; if (!c) return;

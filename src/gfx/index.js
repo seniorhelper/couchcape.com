@@ -3,10 +3,11 @@ import * as THREE from 'three';
 import { setupLighting, PRESETS } from './lighting.js';
 import { realStarSky as _realStarSky } from './sky.js';
 import { addContactShadow, ShadowArea } from './shadows.js';
-import { applyMaterials as _apply, upgradeCity as _upgradeCity, rimify, managedMaterials, updateMaterials, asteroidGeometry, materialFor, RECIPES } from './materials.js';
+import { applyMaterials as _apply, upgradeCity as _upgradeCity, rimify, managedMaterials, updateMaterials, asteroidGeometry, materialFor, RECIPES, realMaterial, weather, REAL_MATERIALS } from './materials.js';
 import { getTextureSet, triplanar, textureCacheInfo } from './textures.js';
 
-export { addContactShadow, rimify, asteroidGeometry, getTextureSet, triplanar, materialFor, RECIPES, PRESETS, textureCacheInfo };
+export { addContactShadow, rimify, asteroidGeometry, getTextureSet, triplanar, materialFor, RECIPES, PRESETS, textureCacheInfo, realMaterial, weather, REAL_MATERIALS };
+export { noiseTexture } from './noise.js';
 
 let G = null; // engine state
 
@@ -15,7 +16,7 @@ export const SKY_TO_PRESET = { day: 'aurelia-day', dusk: 'dusk', 'real-stars': '
 
 export function initGfx({ scene, renderer, camera, preset = 'aurelia-day', quality = 'high' } = {}) {
   if (G) return G.api;
-  const rig = setupLighting(scene, renderer, { preset });
+  const rig = setupLighting(scene, renderer, { preset, skySize: quality === 'low' ? 256 : 512 });
   const shadow = new ShadowArea(renderer, rig.sun, { size: quality === 'low' ? 512 : 1024, extent: 6 });
   G = { scene, renderer, camera, rig, shadow, stars: null, quality, hud: null, stage: null };
   rig.onPreset((name, p) => {
@@ -34,6 +35,13 @@ function syncStars(p) {
   if (want && !G.stars) G.stars = _realStarSky(G.scene, { renderer: G.renderer, quality: G.quality === 'high' ? 'medium' : 'low', milkyWay: p.sky === 'stars' ? 1 : 0, gain: p.sky === 'stars' ? 1 : 0.55 });
   if (G.stars) { G.stars.setVisible(!!want); G.stars.setGain(p.sky === 'stars' ? 1 : 0.55); G.stars.setLimit(p.sky === 'stars' ? 8 : 4.5); }
 }
+
+/** The live lighting rig: { sun, hemi, sunDir, preset, warm(name), fadePreset(name, secs) } or null before initGfx. */
+export function getRig() { return G ? G.rig : null; }
+/** Paint a realistic preset's sky ahead of time, while a loading fade covers the cost. */
+export function warmPreset(name) { if (G) G.rig.warm(SKY_TO_PRESET[name] || name); }
+/** Weather change: blend sky, light, fog and exposure to another realistic preset over secs. */
+export function fadePreset(name, secs = 8) { if (G) G.rig.fadePreset(SKY_TO_PRESET[name] || name, secs); }
 
 /** Switch lighting + sky + env + fog + tone mapping. name = preset name or a LEVEL.sky value. */
 export function setPreset(name) {

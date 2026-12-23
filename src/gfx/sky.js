@@ -3,10 +3,14 @@
 //    the aerial-perspective fog toward the sun, so far geometry melts into the sky in the same direction the light comes from)
 //  - auroraSkyMaterial(): 'neon-night' sky with slow aurora curtains (<= 0.05 Hz drift, no flashing)
 //  - studioSkyMaterial(): soft studio sphere with two softboxes (clay / paradox levels, mostly for reflections)
+//  - bakeRealSky() + realSkyMaterial(): realistic day skies. Real light scattering and lit clouds are painted ONCE per preset
+//    into a cube map; the dome then costs one lookup per pixel and can cross-fade between two skies (weather)
+//  - roomSkyMaterial(): a lit hall, used only for reflections in the 'interior' preset
 //  - realStarSky(scene, opts): the real night sky (HYG star catalog + baked Milky Way + deep-sky objects), ported from the
 //    an earlier in-house renderer and rewritten readable. Data: game/data/stars.bin, starnames.json, dso.json.
 // All domes use the "z = w" trick, so they always sit on the far plane and never need to follow the camera.
 import * as THREE from 'three';
+import { noiseTexture } from './noise.js';
 
 const DOME_VS = `varying vec3 vD;
 void main(){ vD = position; vec4 p = projectionMatrix * vec4(mat3(modelViewMatrix) * position, 1.0); gl_Position = p.xyww; gl_Position.z = gl_Position.w * 0.99999; }`;
@@ -115,6 +119,58 @@ void main(){ vec3 d = normalize(vD);
   });
   m.userData.sky = 'studio';
   return m;
+}
+
+// ------------------------------------------------------------------ realistic skies (scattering + clouds, painted once)
+const SKY_BAKE = `precision highp float; varying vec3 vDir; uniform vec3 uSun, uGround; uniform float uMie, uAlt, uCover, uThick, uBase, uCirrus, uGray, uGain; uniform sampler2D uN;
+const float RE = 6360., RA = 6420.; const vec3 BR = vec3(5.8e-3, 13.5e-3, 33.1e-3);
+float exitD(vec3 o, vec3 d, float r){ float b = dot(o, d), c = dot(o, o) - r * r; return -b + sqrt(max(0., b * b - c)); }
+vec3 lightAt(vec3 p){ float L = exitD(p, uSun, RA) / 6.; vec2 od = vec2(0.); for (int i = 0; i < 6; i++) { float h = max(0., length(p + uSun * L * (float(i) + .5)) - RE); od += vec2(exp(-h / 8.), exp(-h / 1.2)) * L; } float shade = smoothstep(-.12, .02, dot(normalize(p), uSun)); return exp(-(BR * od.x + uMie * 1.1 * od.y + vec3(.65e-3, 1.88e-3, .085e-3) * od.x * .9)) * shade; }
+vec3 air(vec3 d, out vec3 T){ vec3 o = vec3(0., RE + uAlt, 0.); float L = exitD(o, d, RA) / 18.; float mu = dot(d, uSun); float pr = .0597 * (1. + mu * mu), g = .78, pm = .1194 * ((1. - g * g) * (1. + mu * mu)) / ((2. + g * g) * pow(1. + g * g - 2. * g * mu, 1.5)); vec2 od = vec2(0.); vec3 s = vec3(0.);
+  for (int i = 0; i < 18; i++) { vec3 p = o + d * L * (float(i) + .5); float h = max(0., length(p) - RE); vec2 e = vec2(exp(-h / 8.), exp(-h / 1.2)) * L; od += e; vec3 tr = exp(-(BR * od.x + uMie * 1.1 * od.y)); s += tr * lightAt(p) * (BR * e.x * (pr + .02) + uMie * e.y * (pm + .012)); } T = exp(-(BR * od.x + uMie * 1.1 * od.y)); return s * 21.; }
+float n3(vec3 p){ float i = floor(p.y), f = p.y - i; f = f * f * (3. - 2. * f); vec2 o = vec2(.37, .71); return mix(texture2D(uN, p.xz + o * i).r, texture2D(uN, p.xz + o * (i + 1.)).r, f); }
+float cloud(vec3 p){ float h = (p.y - uBase) / uThick; if (h < 0. || h > 1.) return 0.; float big = texture2D(uN, p.xz * .021 + .13).g; float n = n3(p * vec3(.085, 1.5, .085)); float d2 = n3(p * vec3(.31, 3.1, .31) + 4.); float c = uCover + (big - .5) * .55 * (1. - uGray); float v = n * .72 + d2 * .28; float prof = smoothstep(0., .10, h) * mix(1. - h * h, 1., uGray); return max(0., v * (.6 + .4 * prof) + c - 1. - h * .28 * (1. - uGray)) * prof * 5.; }
+void main(){ vec3 d = normalize(vDir); float y = d.y; vec3 dd = normalize(vec3(d.x, max(y, .0015), d.z)); vec3 T; vec3 c = air(dd, T); vec3 sunL = lightAt(vec3(0., RE + uAlt + 1., 0.)) * 5.2; vec3 up = vec3(0.);
+  { vec3 t2; up = air(normalize(vec3(-uSun.x, .8, -uSun.z)), t2); } float mu = dot(d, uSun);
+  if (y > .004) {
+    if (uCirrus > 0.) { vec2 q = d.xz / (y + .06) * .16; float a = texture2D(uN, q * vec2(.55, 1.5) + .4).r, b = texture2D(uN, q * vec2(2.2, 5.5) + a * .22).g; float k = smoothstep(.46, .92, a * .62 + b * .46) * uCirrus * smoothstep(.02, .22, y); vec3 cc = sunL * (.16 + .5 * pow(max(mu, 0.), 8.)) + up * 1.2; c = mix(c, cc, k * .62); }
+    if (uCover > 0. && uAlt < uBase) { float t0 = (uBase - uAlt) / y, t1 = (uBase + uThick - uAlt) / y; if (t0 < 95.) { t1 = min(t1, t0 + 16.); const int N = 34; float st = (t1 - t0) / float(N); float A = 1.; vec3 S = vec3(0.); float j = .5 + .3 * (fract(sin(dot(d.xz, vec2(12.9898, 78.233))) * 43758.5) - .5); float phase = mix(.32, 1.9, pow(max(mu, 0.), 6.));
+      for (int i = 0; i < N; i++) { vec3 p = vec3(0., uAlt, 0.) + d * (t0 + st * (float(i) + j)); float q = cloud(p); if (q > .004) { float sh = cloud(p + uSun * .12) * .12 + cloud(p + uSun * .32) * .22 + cloud(p + uSun * .75) * .45; float h = clamp((p.y - uBase) / uThick, 0., 1.); vec3 li = sunL * (exp(-sh * 7.) * phase * .55 + exp(-sh * 1.6) * .16) * (1. - uGray * .82) + up * (1.05 + 1.0 * h) * mix(1., .75, uGray) + uGround * sunL * .05 * (1. - h); float a = 1. - exp(-q * st * 5.); S += A * a * li; A *= 1. - a; if (A < .02) break; } }
+      float df = exp(-t0 * .026); c = mix(c, S + c * A, df); } }
+  }
+  if (y < 0.) { vec3 gr = uGround * (sunL * max(uSun.y, .05) * .32 + up * .8); c = mix(c, gr, smoothstep(0., -.10, y)); }
+  c = mix(c, vec3(dot(c, vec3(.3, .55, .15))) * vec3(.94, 1., 1.05), uGray * .65); if (uGray > 0. && y > 0.) { vec2 q = d.xz / (y + .14); float b = texture2D(uN, q * .10 + .2).r * .62 + texture2D(uN, q * .31 + .6).g * .38; c *= mix(1., .42 + 1.25 * smoothstep(.25, .8, b), uGray * smoothstep(0., .12, y)); } gl_FragColor = vec4(min(c * uGain, vec3(40.)), 1.); }`;
+/** Paint one realistic sky. s: { mie, alt km, cover 0..1, thick km, base km, cirrus, gray, gain, ground } */
+export function bakeRealSky(renderer, sunDir, s = {}, size = 512) {
+  const rt = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  const mat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthTest: false, depthWrite: false, uniforms: { uN: { value: noiseTexture() }, uSun: { value: new THREE.Vector3().copy(sunDir).normalize() }, uGround: { value: new THREE.Color(s.ground ?? 0x6b665c) }, uMie: { value: 4e-3 * (s.mie ?? 1) }, uAlt: { value: s.alt ?? 0.1 }, uCover: { value: s.cover ?? 0 }, uThick: { value: s.thick ?? 0.9 }, uBase: { value: s.base ?? 1.6 }, uCirrus: { value: s.cirrus ?? 0 }, uGray: { value: s.gray ?? 0 }, uGain: { value: s.gain ?? 1 } },
+    vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: SKY_BAKE });
+  const sc = new THREE.Scene(), box = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), mat); box.frustumCulled = false; sc.add(box); const cam = new THREE.CubeCamera(0.1, 10, rt); const xr = renderer.xr.enabled, prev = renderer.getRenderTarget(); renderer.xr.enabled = false; cam.update(renderer, sc); renderer.setRenderTarget(prev); renderer.xr.enabled = xr; mat.dispose(); box.geometry.dispose(); return rt.texture;
+}
+/** Dome for painted skies. The horizon haze is mixed in after the colour step, exactly like the fog on the ground. */
+export function realSkyMaterial(cube) {
+  const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, vertexShader: DOME_VS,
+    uniforms: { tA: { value: cube }, tB: { value: cube }, uMix: { value: 0 }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 0.95, 0.85) }, uDisk: { value: 1 }, uFogC: { value: new THREE.Vector3(0.7, 0.8, 0.9) }, uFogS: { value: new THREE.Vector3() }, uHaze: { value: 0.8 }, uHazeW: { value: 9 } },
+    fragmentShader: `varying vec3 vD; uniform samplerCube tA, tB; uniform float uMix, uDisk, uHaze, uHazeW; uniform vec3 uSunDir, uSunCol, uFogC, uFogS;
+${DITHER}
+void main(){ vec3 d = normalize(vD); vec3 c = textureCube(tA, d).rgb; if (uMix > .001) c = mix(c, textureCube(tB, d).rgb, uMix); float mu = max(dot(d, uSunDir), 0.);
+  c += uSunCol * (smoothstep(.999945, .99997, mu) * 22. + pow(mu, 2200.) * 1.6 + pow(mu, 260.) * .22) * uDisk * smoothstep(-.02, .015, d.y);
+  gl_FragColor = vec4(c, 1.);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  vec3 f = uFogC + uFogS * pow(mu, 6.); gl_FragColor.rgb = mix(gl_FragColor.rgb, f, uHaze * exp(-max(d.y, 0.) * uHazeW) * smoothstep(-.9, -.05, d.y)); gl_FragColor.rgb += (tpIgn(gl_FragCoord.xy) - .5) / 255.; }` });
+  m.userData.sky = 'real'; return m;
+}
+/** A bright hall for reflections indoors: warm walls, rows of ceiling lights, tall windows on one side, polished floor. */
+export function roomSkyMaterial() {
+  return new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, vertexShader: DOME_VS, uniforms: {}, fragmentShader: `varying vec3 vD;
+void main(){ vec3 d = normalize(vD); vec3 a = abs(d) / vec3(1.6, .75, 1.); float m = max(a.x, max(a.y, a.z)); vec3 p = d / m; vec3 c;
+  if (a.y >= m) { if (d.y > 0.) { vec2 g = fract(p.xz * vec2(1.6, 2.4)) - .5; float l = smoothstep(.30, .22, abs(g.x)) * smoothstep(.16, .10, abs(g.y)); c = vec3(.50, .47, .42) + vec3(1., .90, .74) * l * 9.; } else c = vec3(.20, .17, .145) * (1. + .3 * step(.5, fract(p.x * 2.)) * step(.5, fract(p.z * 2.))); }
+  else if (a.z >= m && d.z < 0.) { float w = smoothstep(.36, .30, abs(fract(p.x * 1.9) - .5)) * smoothstep(-.55, -.45, p.y) * smoothstep(.62, .55, p.y); c = mix(vec3(.30, .26, .21), vec3(2.6, 2.7, 3.0), w); }
+  else { float pil = smoothstep(.12, .08, abs(fract((p.x + p.z) * 1.4) - .5)); c = mix(vec3(.34, .29, .23), vec3(.55, .50, .43), pil) * (.75 + .35 * p.y); } gl_FragColor = vec4(c, 1.);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}` });
 }
 
 export function skyDome(material) {

@@ -21,7 +21,7 @@ function getEnv() {
       let r, g, b;
       if (v < 0.5) { const k = v / 0.5; r = 0.32 + 0.45 * k; g = 0.28 + 0.6 * k; b = 0.6 + 0.35 * k; }
       else { const k = (v - 0.5) / 0.5; r = 0.77 - 0.65 * k; g = 0.88 - 0.8 * k; b = 0.95 - 0.7 * k; }
-      if (v > 0.5 && v < 0.62) { r *= 0.35; g *= 0.3; b *= 0.55; }           // dark horizon band for chrome contrast
+      if (v > 0.5 && v < 0.62) { r *= 0.35; g *= 0.3; b *= 0.55; }           // dark middle band for chrome contrast
       for (const c of [0.08, 0.36, 0.64, 0.9]) {                              // soft boxes
         const du = Math.abs(((u - c + 1.5) % 1) - 0.5);
         if (du < 0.045 && v > 0.12 && v < 0.5) { r += 0.55; g += 0.55; b += 0.55; }
@@ -234,6 +234,11 @@ export function buildEcho(variant) {
     shards.push(mkDir(crystal(0.028 + 0.004 * (i % 3), h, 4), Math.cos(a) * r, by, Math.sin(a) * r, Math.cos(a) * 0.25, -1, Math.sin(a) * 0.25, 1, 1, 1, O));
   }
 
+  // machine tells: antenna mast and shoulder bolts, plus a status lamp that goes dark when switched off
+  body.push(seg(0, hy + 0.16 * hs, -0.03, 0, hy + 0.46 * hs, -0.07, 0.012, 0.008, 5, O));
+  for (const s of [-1, 1]) body.push(mk(new THREE.CylinderGeometry(1, 1, 1, 8), s * (shX + 0.1), 1.62, 0.08, Math.PI / 2, 0, 0, 0.035, 0.05, 0.035, O));
+  const lampMat = new THREE.MeshBasicMaterial({ color: 0xffb02e });
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.045 * hs, 8, 6), lampMat); lamp.position.set(0, hy + 0.48 * hs, -0.07);
   const bodyMat = chromeMat(0x2a2060, 0.5);
   const glassMat = new THREE.MeshStandardMaterial({
     vertexColors: true, metalness: 0.95, roughness: 0.06, envMap: getEnv(), envMapIntensity: 1.35,
@@ -263,21 +268,23 @@ export function buildEcho(variant) {
   const group = new THREE.Group(); group.name = 'MirrorEcho' + variant;
   const root = new THREE.Group(); root.scale.setScalar(V.sc);
   const hover = new THREE.Group(); hover.position.y = 0.06;
-  hover.add(bodyMesh, shardMesh, glassMesh, smirkMesh);
+  hover.add(bodyMesh, shardMesh, glassMesh, smirkMesh, lamp);
   root.add(hover, ice); group.add(root);
   const radius = [0.62, 0.95, 0.4][variant];
 
   let state = 'idle', atk = 0, seal = 0, clk = 0;
   const off = variant * 1.9;
-  function setState(s) {
+  function setState(s) { // idle | attack | sealed (frozen shell) | off (switched off, no ice)
     state = s;
-    ice.visible = s === 'sealed' || seal > 0.02;
+    ice.visible = s === 'sealed';
   }
   function update(dt, t) {
     const k = 1 - Math.exp(-dt * 6);
     atk += ((state === 'attack' ? 1 : 0) - atk) * k;
-    seal += ((state === 'sealed' ? 1 : 0) - seal) * k;
-    if (seal < 0.02 && state !== 'sealed') ice.visible = false; else ice.visible = true;
+    seal += ((state === 'sealed' || state === 'off' ? 1 : 0) - seal) * k;
+    ice.visible = state !== 'off' && (state === 'sealed' || seal >= 0.02);
+    if (state === 'sealed' || state === 'off') lampMat.color.setHex(0x222833);
+    else if (state === 'attack') lampMat.color.setHex(0xff4a3a); else lampMat.color.setHex(0xffb02e);
     clk += dt * (1 - seal);
     hover.position.y = 0.07 + Math.sin(clk * 1.7 + off) * 0.045;
     hover.rotation.z = Math.sin(clk * 0.9 + off) * 0.035;

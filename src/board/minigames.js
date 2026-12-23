@@ -2,6 +2,7 @@
 //  pop      — look + pinch (or a quick 0.3 s gaze) to pop the cheeky Echoes before they slip away
 //  match    — memory match: watch the cards, then find every pair
 //  illusion — "which is longer / bigger?" optical illusions; the answer is revealed with guide lines
+//  flick    — Flick Duel: two little heroes on a pillow ring; flick (or look at your partner and pinch) to bump them off
 // Each game can be played by a human (activate) or an AI teammate (same code path, simulated picks).
 import * as THREE from 'three';
 import { Panel, Button, fitText, rrect, drawIcon, FONT, INK } from './ui.js';
@@ -247,4 +248,105 @@ function verdict(r, ans, ill) {
   const sz = ill.id === 'ebbinghaus' || ill.id === 'jastrow' ? 'size' : 'length';
   const truth = r.correct === 2 ? `They're exactly the same ${sz}!` : `${r.correct === 0 ? 'A' : 'B'} really is bigger this time.`;
   return (ans === r.correct ? 'Correct! ' : ans === -1 ? 'Time! ' : 'Gotcha! ') + truth;
+}
+
+// ---------------- Flick Duel ----------------
+// Friendly sparring on a round pillow: flick to launch your little hero, bump your partner off. Nobody gets hurt.
+const RING = 0.19, PUCK = 0.032, COOL = 0.45, LAUNCH = 0.46;
+const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e1 = new THREE.Euler(), _dir = new THREE.Vector3();
+export class FlickGame extends Mini {
+  constructor(stage, art, buildHero) {
+    super(stage, art); this.buildHero = buildHero; this.models = new Map();
+    const arena = this.arena = new THREE.Group(); arena.position.set(0, -0.03, 0.02); this.group.add(arena);
+    const soft = (color, rough = 0.85) => new THREE.MeshStandardMaterial({ color, roughness: rough });
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(RING, RING, 0.016, 48), soft(0x5b4bb0)); top.position.y = -0.008; arena.add(top);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(RING, 0.009, 10, 64), soft(0xffd84d, 0.5)); rim.rotation.x = Math.PI / 2; arena.add(rim);
+    const mid = new THREE.Mesh(new THREE.TorusGeometry(RING * 0.45, 0.0025, 6, 48), soft(0xffffff, 0.5)); mid.rotation.x = Math.PI / 2; mid.position.y = 0.001; arena.add(mid);
+    const baseGeo = new THREE.CylinderGeometry(PUCK, PUCK * 1.08, 0.012, 28);
+    this.pucks = [0, 1].map(i => {
+      const g = new THREE.Group(), base = new THREE.Mesh(baseGeo, soft(0xffffff, 0.35)); base.position.y = 0.006; g.add(base); arena.add(g);
+      return { g, base, hero: null, x: 0, z: 0, vx: 0, vz: 0, cool: 0 };
+    });
+    // generous invisible target over the partner for look-and-pinch play
+    const hit = this.hit = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshBasicMaterial({ visible: false }));
+    hit.userData = { gazeable: true, dwell: true, dwellTime: 0.55, board: { type: 'mini', k: 0 } }; hit.position.y = 0.05; this.pucks[1].g.add(hit);
+  }
+  model(puck, id) {
+    if (puck.hero) { puck.g.remove(puck.hero.group); puck.hero = null; }
+    const key = puck === this.pucks[0] ? 'a' + id : 'b' + id;
+    let h = this.models.get(key);
+    if (!h && this.buildHero) {
+      try {
+        h = this.buildHero(id); const box = new THREE.Box3().setFromObject(h.group), tall = Math.max(0.5, Math.min(box.max.y - box.min.y, 2.4));
+        h.group.scale.setScalar(0.095 / tall); h.group.position.y = 0.012; this.models.set(key, h);
+      } catch (e) { h = null; }
+    }
+    if (h) { puck.hero = h; puck.g.add(h.group); }
+  }
+  begin(o) {
+    super.begin(o); this.aiT = [rr(0.8, 1.4), rr(1.4, 2.2)]; this.winner = null;
+    // lay the ring nearly flat, tipped a little toward the player, whatever way the stage faces
+    this.stage.updateWorldMatrix(true, false); this.stage.getWorldQuaternion(_q1).invert();
+    this.art.root.getWorldQuaternion(_q2); this.arena.quaternion.copy(_q1).multiply(_q2).multiply(_q1.setFromEuler(_e1.set(0.32, 0, 0)));
+    this.pucks.forEach((p, i) => { p.x = 0; p.z = i ? -0.09 : 0.09; p.vx = p.vz = 0; p.cool = 0; p.g.position.set(p.x, 0, p.z); p.g.scale.setScalar(1); this.model(p, i ? o.rivalId : o.heroId); if (p.hero) p.hero.group.rotation.y = i ? 0 : Math.PI; });
+    this.title = o.trial ? 'Ever-Glass Trial: Flick Duel' : 'Flick Duel!';
+  }
+  // launch puck i. dir: optional arena-space {x,z}; aim is assisted when it is roughly at the partner
+  launch(i, dx, dz, power = LAUNCH) {
+    const p = this.pucks[i], t = this.pucks[1 - i]; if (p.cool > 0 || this.done) return false;
+    let ax = t.x - p.x, az = t.z - p.z; const al = Math.hypot(ax, az) || 1; ax /= al; az /= al;
+    const l = Math.hypot(dx || 0, dz || 0);
+    if (l > 0.25) { dx /= l; dz /= l; const k = dx * ax + dz * az > 0.5 ? 0.75 : 0; dx += (ax - dx) * k; dz += (az - dz) * k; } else { dx = ax; dz = az; }
+    const n = Math.hypot(dx, dz) || 1; p.vx = dx / n * power; p.vz = dz / n * power; p.cool = COOL;
+    if (!i || !this.o.ai) this.o.sfx && this.o.sfx('flick');
+    if (!i) this.aiT[1] = Math.min(this.aiT[1], this.o.hard ? rr(0.5, 0.8) : rr(0.8, 1.3)); // your partner answers your flicks, so any pace is fair
+    return true;
+  }
+  flick(dir) {
+    if (!dir) return this.launch(0);
+    this.arena.getWorldQuaternion(_q1).invert(); _dir.copy(dir).applyQuaternion(_q1);
+    return this.launch(0, _dir.x, _dir.z);
+  }
+  activate(obj) { if (obj !== this.hit || this.done) return false; return this.launch(0); }
+  finish(ok, why) { if (this.done) return; this.done = { success: ok }; this.why = why; this.reveal = 1.6; }
+  step(dt) {
+    const [a, b] = this.pucks, drag = Math.exp(-2.2 * dt);
+    for (const p of this.pucks) { p.x += p.vx * dt; p.z += p.vz * dt; p.vx *= drag; p.vz *= drag; }
+    const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+    if (d < PUCK * 2 && d > 1e-5) {
+      const nx = dx / d, nz = dz / d, rel = (a.vx - b.vx) * nx + (a.vz - b.vz) * nz, push = (PUCK * 2 - d) / 2;
+      a.x -= nx * push; a.z -= nz * push; b.x += nx * push; b.z += nz * push;
+      if (rel > 0) { const j = rel * 1.05; a.vx -= nx * j; a.vz -= nz * j; b.vx += nx * j; b.vz += nz * j; if (rel > 0.06) { this.o.sfx && this.o.sfx('bump'); this.sparkle(a.g, '#ffe27a', 10); } }
+    }
+  }
+  update(dt) {
+    this.t += dt;
+    const [a, b] = this.pucks;
+    for (const p of this.pucks) if (p.hero && p.hero.update) p.hero.update(dt, this.t);
+    if (this.done) {
+      this.reveal -= dt;
+      const loser = this.done.success ? b : a; // the bumped hero floats down onto the cushions
+      if (this.why === 'ring') { loser.g.position.y -= dt * 0.16; loser.g.scale.multiplyScalar(Math.max(0.5, 1 - dt)); }
+      drawTimer(this.timer, this.done.success ? 'You win the duel!' : 'Bumped!', this.done.success ? 'Great flicking. Good sport!' : 'Soft landing. Good sport!', TIME - this.t, '', this.done.success ? '#3cc97a' : '#9a8fd0');
+      this.targets.length = 0; return this.reveal <= 0 ? this.done : null;
+    }
+    for (const p of this.pucks) p.cool -= dt;
+    // partner (and an AI teammate playing your side) flicks at a skill-based pace with a little aim wobble
+    for (let i = this.o.ai ? 0 : 1; i < 2; i++) {
+      this.aiT[i] -= dt; if (this.aiT[i] > 0) continue;
+      const mine = i === 0; this.aiT[i] = mine ? rr(1.4, 2.2) : this.o.hard ? rr(1, 1.5) : rr(1.6, 2.4);
+      const me = this.pucks[i], them = this.pucks[1 - i], err = rr(-1, 1) * (mine ? 0.9 - this.o.skill * 0.6 : this.o.hard ? 0.2 : 0.4);
+      const ang = Math.atan2(them.z - me.z, them.x - me.x) + err;
+      this.launch(i, Math.cos(ang), Math.sin(ang), mine ? LAUNCH * 0.95 : this.o.hard ? 0.52 : 0.46);
+    }
+    const n = Math.max(1, Math.ceil(dt / 0.012)); for (let k = 0; k < n; k++) this.step(dt / n);
+    for (const p of this.pucks) p.g.position.set(p.x, 0, p.z);
+    const out = p => Math.hypot(p.x, p.z) > RING;
+    if (out(b)) { this.finish(true, 'ring'); this.o.sfx && this.o.sfx('fall'); }
+    else if (out(a)) { this.finish(false, 'ring'); this.o.sfx && this.o.sfx('fall'); }
+    else if (this.t >= TIME) this.finish(Math.hypot(a.x, a.z) <= Math.hypot(b.x, b.z), 'time');
+    this.targets.length = 0; if (!this.o.ai) this.targets.push(this.hit);
+    drawTimer(this.timer, this.title, this.o.ai ? `${this.o.name} is duelling ${this.o.rivalName}...` : `Flick your finger! Or look at ${this.o.rivalName} and pinch.`, TIME - this.t, '', '#ff4f8b');
+    return null;
+  }
 }

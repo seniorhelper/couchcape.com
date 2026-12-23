@@ -350,6 +350,39 @@ GEN.mirror = (S, variant, seed) => { // near-perfect mirror with faint smudges (
   return { alb, h, rough, nStr: 0.6 };
 };
 
+// ------------------------------------------------------------------ realistic building and ground surfaces
+GEN.concrete = (S, variant, seed) => { // 'cast' (default: board marks, tie holes, water stains) | 'smooth'
+  const N = S * S, alb = new Float32Array(N * 3), h = new Float32Array(N), rough = new Float32Array(N);
+  const m1 = fbm(S, 3, 6, seed), m2 = fbm(S, 24, 4, seed + 5), st = fbm(S, 12, 4, seed + 8, { py: 2 }), w = worley(S, 56, seed + 9), cr = worley(S, 3, seed + 17), cw = fbm(S, 8, 4, seed + 21), cast = variant !== 'smooth';
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = y * S + x, u = x / S, v = y / S; const pit = smooth(0.2, 0.02, w.f1[i]) * (w.id[i] > 0.93 ? 1 : 0); const e = samp(cr.f2, S, x + (cw[i] - 0.5) * 60, y) - samp(cr.f1, S, x + (cw[i] - 0.5) * 60, y); const crack = (1 - smooth(0.0, 0.012, e)) * smooth(0.5, 0.62, m1[i]);
+    const jx = Math.abs(((u * 2) % 1) - 0.5), jy = Math.abs(((v * 2) % 1) - 0.5), joint = cast ? 1 - smooth(0.0, 0.006, Math.min(0.5 - jx, 0.5 - jy)) : 0; const dx = ((u * 2) % 1 - 0.5), dy = ((v * 2) % 1 - 0.5), hole = cast ? smooth(0.018, 0.012, Math.hypot(Math.abs(dx) - 0.3, Math.abs(dy) - 0.3)) : 0;
+    const stain = smooth(0.52, 0.8, st[i]); let k = 0.60 + 0.24 * (m1[i] - 0.5) + 0.12 * (m2[i] - 0.5) - stain * 0.13; k *= 1 - pit * 0.35 - crack * 0.5 - joint * 0.35 - hole * 0.5;
+    alb[i * 3] = k * 1.01; alb[i * 3 + 1] = k; alb[i * 3 + 2] = k * (0.965 - stain * 0.04); h[i] = 0.25 * m1[i] + 0.12 * m2[i] - pit * 0.3 - crack * 0.4 - joint * 0.35 - hole * 0.7; rough[i] = clamp(0.86 + 0.1 * (m2[i] - 0.5) - stain * 0.12); }
+  return { alb, h, rough, nStr: 2.6 }; };
+GEN.asphalt = (S, variant, seed) => { // stones in bitumen, tyre polish, sealed cracks, oil spots
+  const N = S * S, alb = new Float32Array(N * 3), h = new Float32Array(N), rough = new Float32Array(N); const m1 = fbm(S, 3, 5, seed), w = worley(S, 110, seed + 9), w2 = worley(S, 60, seed + 4), cr = worley(S, 3, seed + 17), cw = fbm(S, 10, 4, seed + 21), oil = fbm(S, 5, 4, seed + 31);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const i = y * S + x, st = smooth(0.6, 0.2, w.f1[i]), st2 = smooth(0.45, 0.15, w2.f1[i]) * (w2.id[i] > 0.6 ? 1 : 0), e = samp(cr.f2, S, x + (cw[i] - 0.5) * 70, y) - samp(cr.f1, S, x + (cw[i] - 0.5) * 70, y), crack = 1 - smooth(0.004, 0.022, e), o = smooth(0.66, 0.8, oil[i]);
+    let k = 0.25 + 0.10 * (m1[i] - 0.5) + st * (0.05 + 0.17 * w.id[i] * w.id[i]) + st2 * 0.07; k *= 1 - crack * 0.55 - o * 0.35; alb[i * 3] = k * 1.02; alb[i * 3 + 1] = k; alb[i * 3 + 2] = k * 0.98; h[i] = st * 0.3 + st2 * 0.25 + m1[i] * 0.15 - crack * 0.4; rough[i] = clamp(0.92 - st * 0.08 - o * 0.35 - crack * 0.25); }
+  return { alb, h, rough, nStr: 1.2 }; };
+GEN.bark = (S, variant, seed) => { // 'pine' (default, broken plates) | 'smooth'; tree axis runs up the texture (V)
+  const N = S * S, alb = new Float32Array(N * 3), h = new Float32Array(N), rough = new Float32Array(N); const wx = fbm(S, 4, 4, seed), ridge = fbm(S, 10, 4, seed + 3, { py: 2, ridged: true }), fine = fbm(S, 48, 3, seed + 7, { py: 8 }), w = worley(S, 9, seed + 11), moss = fbm(S, 4, 5, seed + 13), sm = variant === 'smooth';
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const i = y * S + x, sx = x + (wx[i] - 0.5) * 46, r = samp(ridge, S, sx, y), pl = samp(w.f2, S, sx, y * 1) - samp(w.f1, S, sx, y * 1), gap = sm ? 0 : 1 - smooth(0.02, 0.17, pl), fis = 1 - smooth(0.12, 0.42, r), d = clamp(Math.max(gap, fis * (sm ? 0.3 : 0.85)));
+    let k = 0.42 + 0.24 * (fine[i] - 0.5) + 0.20 * (r - 0.4); k *= 1 - d * 0.62; const warm = 0.5 + 0.5 * wx[i], ms = smooth(0.62, 0.8, moss[i]) * (1 - d * 0.5) * 0.7; let rr = k * (1.16 + 0.12 * warm), g = k * (0.93 + 0.04 * warm), b = k * 0.74; rr = mix(rr, 0.30 + fine[i] * 0.12, ms); g = mix(g, 0.36 + fine[i] * 0.14, ms); b = mix(b, 0.20, ms); alb[i * 3] = rr; alb[i * 3 + 1] = g; alb[i * 3 + 2] = b; h[i] = (1 - d) * 0.7 + fine[i] * 0.22; rough[i] = clamp(0.9 + 0.08 * d); }
+  return { alb, h, rough, nStr: 5 }; };
+GEN.snow = (S, variant, seed) => { // wind-packed: soft ripples, grain, sparkle left to the light
+  const N = S * S, alb = new Float32Array(N * 3), h = new Float32Array(N), rough = new Float32Array(N); const d = fbm(S, 3, 5, seed), g = fbm(S, 96, 2, seed + 4), r = fbm(S, 6, 4, seed + 7, { py: 18 });
+  for (let i = 0; i < N; i++) { const k = 0.90 + 0.07 * (d[i] - 0.5) + 0.05 * (g[i] - 0.5) + 0.05 * (r[i] - 0.5); alb[i * 3] = k * 0.975; alb[i * 3 + 1] = k * 0.99; alb[i * 3 + 2] = Math.min(1, k * 1.02); h[i] = d[i] * 0.5 + r[i] * 0.45 + g[i] * 0.07; rough[i] = clamp(0.72 + 0.2 * (g[i] - 0.5) + 0.1 * (d[i] - 0.5)); }
+  return { alb, h, rough, nStr: 2.6 }; };
+GEN.glacier = (S, variant, seed) => { // solid ice: fractures, trapped bubbles, cloudy veins
+  const N = S * S, alb = new Float32Array(N * 3), h = new Float32Array(N), rough = new Float32Array(N); const c = fbm(S, 3, 5, seed), w = worley(S, 5, seed + 3), w2 = worley(S, 40, seed + 5), wv = fbm(S, 6, 4, seed + 9);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const i = y * S + x, sx = x + (wv[i] - 0.5) * 50, e = samp(w.f2, S, sx, y) - samp(w.f1, S, sx, y), fr = 1 - smooth(0.0, 0.03, e), ha = (1 - smooth(0.0, 0.22, e)) * 0.35, bub = smooth(0.22, 0.05, w2.f1[i]) * (w2.id[i] > 0.75 ? 1 : 0), cl = smooth(0.42, 0.75, c[i]); const k = clamp(cl * 0.45 + fr * 0.6 + ha + bub * 0.4); alb[i * 3] = mix(0.50, 0.93, k); alb[i * 3 + 1] = mix(0.72, 0.965, k); alb[i * 3 + 2] = mix(0.84, 0.985, k); h[i] = c[i] * 0.45 - fr * 0.25; rough[i] = clamp(0.07 + 0.22 * cl * wv[i] + fr * 0.3 + bub * 0.1); }
+  return { alb, h, rough, nStr: 1.8 }; };
+GEN.worn = (S, variant, seed) => { // painted steel with chips to bare metal and rust; colour = paint tint (white), B of the rough map = metalness
+  const N = S * S, alb = new Float32Array(N * 3), h = new Float32Array(N), rough = new Float32Array(N), metal = new Float32Array(N); const b = brushed(S, seed), a = fbm(S, 5, 6, seed + 3), f = fbm(S, 40, 3, seed + 6), r = fbm(S, 9, 4, seed + 12), run = fbm(S, 20, 4, seed + 15, { py: 2 });
+  for (let i = 0; i < N; i++) { const t = a[i] * 0.75 + f[i] * 0.25, chip = smooth(0.635, 0.65, t), edge = smooth(0.60, 0.635, t) * (1 - chip), ru = Math.max(smooth(0.5, 0.75, r[i]) * chip, edge * 0.5), dr = smooth(0.58, 0.85, run[i]) * 0.22; const p = 0.93 + 0.08 * (f[i] - 0.5) - dr, m = 0.62 + 0.2 * (b[i] - 0.5); alb[i * 3] = mix(mix(p, m, chip), 0.40, ru); alb[i * 3 + 1] = mix(mix(p * 0.985, m, chip), 0.21, ru); alb[i * 3 + 2] = mix(mix(p * 0.95, m * 1.02, chip), 0.11, ru); h[i] = -chip * 0.35 + f[i] * 0.05 + ru * 0.12; rough[i] = clamp(mix(0.38 + 0.15 * r[i] + dr * 0.6, 0.34, chip) + ru * 0.5); metal[i] = chip * (1 - ru); }
+  return { alb, h, rough, metal, nStr: 2 }; };
+
 const DEFAULT_SIZE = { rock: 1024, checker: 1024, marble: 1024 };
 export const TEXTURE_KINDS = Object.keys(GEN);
 const CACHE = new Map();
@@ -370,8 +403,8 @@ export function getTextureSet(kind, { variant = 'default', size, colors, seed = 
   let n8;
   if (g.nrm) { n8 = new Uint8Array(N * 4); for (let i = 0; i < N; i++) { n8[i * 4] = (g.nrm[i * 3] * 0.5 + 0.5) * 255; n8[i * 4 + 1] = (g.nrm[i * 3 + 1] * 0.5 + 0.5) * 255; n8[i * 4 + 2] = (g.nrm[i * 3 + 2] * 0.5 + 0.5) * 255; n8[i * 4 + 3] = clamp(g.rough[i]) * 255; } }
   else n8 = heightToNormal(g.h, S, g.nStr || 0, g.rough);
-  const r8 = new Uint8Array(N * 4); for (let i = 0; i < N; i++) { const v = clamp(g.rough[i]) * 255; r8[i * 4] = v; r8[i * 4 + 1] = v; r8[i * 4 + 2] = 0; r8[i * 4 + 3] = 255; }
-  const set = { kind, variant, size: S, map: dataTex(a8, S, true), normalMap: dataTex(n8, S, false), roughnessMap: dataTex(r8, S, false), mean: lum / N, ms: performance.now() - t0 };
+  const r8 = new Uint8Array(N * 4); for (let i = 0; i < N; i++) { const v = clamp(g.rough[i]) * 255; r8[i * 4] = v; r8[i * 4 + 1] = v; r8[i * 4 + 2] = g.metal ? clamp(g.metal[i]) * 255 : 0; r8[i * 4 + 3] = 255; }
+  const set = { kind, variant, size: S, map: dataTex(a8, S, true), normalMap: dataTex(n8, S, false), roughnessMap: dataTex(r8, S, false), hasMetal: !!g.metal, mean: lum / N, ms: performance.now() - t0 };
   CACHE.set(key, set);
   return set;
 }

@@ -34,7 +34,13 @@ export const BOARD_POWERS = {
   verdant:  { name: 'Regrow',           text: 'The dimmest district blooms back: +2 light.' },
   fold:     { name: 'Crane Post',       text: 'Paper cranes carry help: +1 light to your district for free, +1 Glimmer.' },
   tinker:   { name: 'Beacon Build',     text: 'Build a Beacon on the dimmest district. It blocks the next two silverings.' },
-  starling: { name: 'Gravity Star',     text: 'Pull teammates within 4 spaces to you (+1 Heart each) and catch a Shard.' }
+  starling: { name: 'Gravity Star',     text: 'Pull teammates within 4 spaces to you (+1 Heart each) and catch a Shard.' },
+  zman:     { name: 'Big Lift',         text: 'Heave! +2 light to your district, +1 Heart.' },
+  gloop:    { name: 'Goo Shield',       text: 'Coat the two dimmest districts in goo. Each blocks the next silvering.' },
+  kindle:   { name: 'Warm Glow',        text: 'Cozy for everyone: +1 light to the dimmest district, +1 Heart, +1 Glimmer.' },
+  frostbyte:{ name: 'Big Chill',        text: 'Freeze the glass: Lord Narrowmere\'s clock goes back 1. +1 Glimmer.' },
+  boing:    { name: 'Bounce House',     text: 'Everybody bounces: each teammate gets +1 Glimmer, +1 light to your district.' },
+  zipp:     { name: 'Express Delivery', text: 'Zip 2 Glimmers to the teammate with the fewest, +1 light to the dimmest district.' }
 };
 
 // Effects: glim (you), heart (team), light {target:'sector'|'dimmest', n}, shard, clock, giveAll (you give each teammate 1)

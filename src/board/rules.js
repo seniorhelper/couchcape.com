@@ -13,7 +13,17 @@ export const DIFFS = {
   expert: { start: [1, 1, 2, 1, 1, 2], tickEvery: 4, clockMax: 17, extraSilver: 0.45, shards: 6, aiSkill: 0.65, trialsNeed: 3, silverLimit: 3, popNeed: 7, pairs: 4, startGlim: 2 }
 };
 export const RESTORED = 4, HELP_COST = 2, RIPPLE_EVERY = 4, RETRY_COST = 3;
-export const MINI_GAMES = ['pop', 'match', 'illusion'];
+export const MINI_GAMES = ['pop', 'flick', 'match', 'illusion'];
+export const TRIAL_GAMES = ['pop', 'match', 'illusion'];
+// Board powers for the six newer heroes (content.js entries win if they exist).
+export const EXTRA_BOARD_POWERS = {
+  zman:      { name: 'Big Lift',       text: 'Heave! +2 light to your district, +1 Heart.' },
+  gloop:     { name: 'Goo Shield',     text: 'Coat the two dimmest districts in goo. Each blocks the next silvering.' },
+  kindle:    { name: 'Warm Glow',      text: 'Cozy for everyone: +1 light to the dimmest district, +1 Heart, +1 Glimmer.' },
+  frostbyte: { name: 'Big Chill',      text: 'Freeze the glass: Lord Narrowmere\'s clock goes back 1. +1 Glimmer.' },
+  boing:     { name: 'Bounce House',   text: 'Everybody bounces: each teammate gets +1 Glimmer, +1 light to your district.' },
+  zipp:      { name: 'Express Delivery', text: 'Zip 2 Glimmers to the teammate with the fewest, +1 light to the dimmest district.' }
+};
 
 // ---------- RNG (mulberry32; state lives in G.rng so saves/network stay deterministic) ----------
 function rand(G) { let t = (G.rng = (G.rng + 0x6D2B79F5) | 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
@@ -163,7 +173,7 @@ function resolve(G) {
     return ev;
   }
   if (type === 'P') {
-    const pw = BOARD_POWERS[me.heroId] || BOARD_POWERS.ribbon;
+    const pw = BOARD_POWERS[me.heroId] || EXTRA_BOARD_POWERS[me.heroId] || BOARD_POWERS.ribbon;
     G.phase = 'decide'; G.pending = { kind: 'power', title: `${name}: ${pw.name}`, text: pw.text, options: [{ id: 'power', label: `Use ${pw.name}!` }] };
     return ev;
   }
@@ -193,13 +203,20 @@ export function choose(G, optId) {
 function usePower(G, me, ev) {
   const id = me.heroId, sec = sectorOf(me.pos);
   ev.push({ type: 'power', hero: id });
-  if (id === 'ribbon') { for (const q of G.players) if (q !== me) addGlim(G, q.slot, 2, ev); addHeart(G, 1, ev); }
+  const home = G.restored[sec] ? dimmest(G) : sec;
+  if (id === 'zman') { addLight(G, home, 2, ev, 'power'); addHeart(G, 1, ev); }
+  else if (id === 'gloop') { const a = dimmest(G), b = dimmest(G, a); for (const d of [a, b]) if (d >= 0) { G.beacon[d] += 1; ev.push({ type: 'beacon', d, n: G.beacon[d] }); } addGlim(G, G.cur, 1, ev); }
+  else if (id === 'kindle') { addLight(G, dimmest(G), 1, ev, 'power'); addHeart(G, 1, ev); addGlim(G, G.cur, 1, ev); }
+  else if (id === 'frostbyte') { moveClock(G, -1, ev); G.tickAcc = 0; addGlim(G, G.cur, 1, ev); }
+  else if (id === 'boing') { for (const q of G.players) if (q !== me) addGlim(G, q.slot, 1, ev); addLight(G, home, 1, ev, 'power'); }
+  else if (id === 'zipp') { const t = giftTarget(G); if (t) addGlim(G, t.slot, 2, ev); addLight(G, dimmest(G), 1, ev, 'power'); }
+  else if (id === 'ribbon') { for (const q of G.players) if (q !== me) addGlim(G, q.slot, 2, ev); addHeart(G, 1, ev); }
   else if (id === 'chrona') { moveClock(G, -1, ev); G.tickAcc = 0; }
   else if (id === 'prism') { const a = dimmest(G); addLight(G, a, 1, ev, 'power'); const b = dimmest(G, a); addLight(G, b, 1, ev, 'power'); }
   else if (id === 'verdant') addLight(G, dimmest(G), 2, ev, 'power');
   else if (id === 'fold') { addLight(G, G.restored[sec] ? dimmest(G) : sec, 1, ev, 'power'); addGlim(G, G.cur, 1, ev); }
   else if (id === 'tinker') { const d = dimmest(G); if (d >= 0) { G.beacon[d] += 2; ev.push({ type: 'beacon', d, n: G.beacon[d] }); } addGlim(G, G.cur, 1, ev); }
-  else if (id === 'starling') {
+  else if (id === 'starling' || !BOARD_POWERS[id]) {
     for (const q of G.players) { if (q === me) continue; const fwd = (me.pos - q.pos + 32) % 32, back = (q.pos - me.pos + 32) % 32; if (Math.min(fwd, back) <= 4 && q.pos !== me.pos) { q.pos = me.pos; ev.push({ type: 'pull', p: q.slot, to: me.pos }); addHeart(G, 1, ev); } }
     addShard(G, ev);
   }
@@ -250,7 +267,7 @@ function startShowdown(G, ev) {
   G.pending = trialPending(G);
 }
 function trialPending(G) {
-  const S = G.showdown, game = MINI_GAMES[S.trial % 3];
+  const S = G.showdown, game = TRIAL_GAMES[S.trial % 3];
   return { kind: 'trial', game, d: -1, title: `Ever-Glass Trial ${S.trial + 1} of 3`, text: `${heroLabel(G.players[S.player].heroId)} steps up. Win ${D(G).trialsNeed} of 3 trials.` };
 }
 function trialResult(G, ok) {

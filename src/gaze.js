@@ -16,10 +16,18 @@ export class Gaze {
     this.reticle.renderOrder = this.fill.renderOrder = 997;
     this.reticle.add(this.fill);
     camera.add(this.reticle); this.reticle.position.set(0, 0, -1);
+    this.up = null; this.down = null; // buttons (userData.lift) rise toward you while you look at them
     bus.on('panelOpen', () => { this.block = 1.0; this.hit = null; });
   }
   origin(out) { return this.camera.getWorldPosition(out); }
   dir(out) { return this.camera.getWorldDirection(out); }
+  /** ease one button toward (or away from) its raised state; true when it has arrived */
+  raise(m, to, dt) { const u = m.userData, k = u.rise = (u.rise || 0) + (to - (u.rise || 0)) * Math.min(1, dt * 14); m.scale.setScalar(1 + 0.06 * k); if (u.z0 !== undefined) m.position.z = u.z0 + 0.022 * k; return Math.abs(to - k) < 0.01; }
+  hover(dt) {
+    const h = this.hit && this.hit.userData.lift ? this.hit : null;
+    if (h !== this.up) { if (this.down && this.down !== h) this.raise(this.down, 0, 1); this.down = this.up; this.up = h; }
+    if (this.up) this.raise(this.up, 1, dt); if (this.down && this.down !== this.up && this.raise(this.down, 0, dt)) this.down = null;
+  }
   update(dt) {
     // raycast every other frame (cheap), dwell runs every frame
     if ((this.frame++ & 1) === 0) {
@@ -29,6 +37,7 @@ export class Gaze {
       for (let i = 0; i < hits.length; i++) { let o = hits[i].object; while (o && !o.userData.gazeable) o = o.parent; if (o) { h = o; break; } }
       if (h !== this.hit) { this.hit = h; this.dwell = 0; }
     }
+    this.hover(dt);
     if (this.block > 0) { this.block -= dt; this.dwell = 0; this.fill.scale.setScalar(0.001); return; }
     if (this.hit && this.hit.userData.dwell) {
       this.dwell += dt;

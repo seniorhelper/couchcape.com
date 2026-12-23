@@ -3,10 +3,17 @@
 //                          textured PBR material per tag+variant (+colour). See RECIPES for the options.
 //  upgradeCity(cityRoot) - upgrades Aurelia's own materials (tagged material.userData.gfx in city.js) in place.
 //  rimify(group, color)  - cheap fresnel rim (one pow) on a hero's lit materials, for readability against busy skies.
+//  realMaterial(name, opts) - realistic surfaces for worlds you can walk up to (see REAL_MATERIALS for the names)
+//      opts: { color, uv:false, scale (repeats per metre), repeat (when uv), space:'world'|'object', wet 0..1, dirt 0..1, snow 0..1,
+//              groundY (dirt gathers above this height), rough (multiplier), vertexColors, opacity, side, macro 0..1 }
+//      No UVs needed by default (projected by world position). Pass uv:true when the mesh has good UVs (3 fetches instead of 6).
+//      Cached: the same name + opts returns the same material, so share freely and never change one in place.
+//  weather(material, { wet, dirt, snow, macro, groundY }) - adds large-scale variation, puddles, grime and snow to any standard material
 //  asteroidGeometry(seed, detail, opts) - cratered rock geometry (procedural, original).
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getTextureSet, triplanar } from './textures.js';
+import { noiseTexture } from './noise.js';
 
 // tag -> recipe. kind/variant pick the texture set; scale = triplanar repeats per metre; ns = normal strength.
 export const RECIPES = {
@@ -26,6 +33,10 @@ export const RECIPES = {
   glass:   { kind: 'mirror', variant: 'default', rough: 1, metal: 0, scale: 0.5, ns: 0.2, env: 1.6, opacity: 0.32 },
   water:   { kind: 'mirror', variant: 'default', rough: 1.6, metal: 0, scale: 0.15, ns: 2.5, env: 1.2, color: 0x2f7d96, opacity: 0.88 },
   neon:    { kind: null, rough: 0.35, metal: 0, env: 0.6, glow: 1.6 },
+  concrete:{ kind: 'concrete', variant: 'cast', rough: 1, metal: 0, scale: 0.25, ns: 1, env: 0.6 },
+  asphalt: { kind: 'asphalt', variant: 'default', rough: 1, metal: 0, scale: 0.4, ns: 1, env: 0.6 },
+  bark:    { kind: 'bark', variant: 'pine', rough: 1, metal: 0, scale: 0.8, ns: 1.2, env: 0.4 },
+  snow:    { kind: 'snow', variant: 'default', rough: 1, metal: 0, scale: 0.3, ns: 0.8, env: 0.8 },
 };
 const MATS = new Map();
 const managed = new Set(); // shared materials we made (for env intensity per preset)
@@ -132,6 +143,60 @@ export function upgradeCity(cityRoot, rig = null) {
     if (rig && look.SUN_DIR) { const sync = () => look.SUN_DIR.copy(rig.sunDir); sync(); rig.onPreset(sync); }
   }
   return n;
+}
+
+// ------------------------------------------------------------------ realistic material helpers
+export const REAL_MATERIALS = {
+  carpaint:     { kind: null, color: 0x8e1b1f, rough: 0.2, metal: 0.18, env: 1.15, macro: 0.25 },
+  glass:        { kind: 'mirror', color: 0x1b252c, rough: 1.2, metal: 0.55, scale: 0.3, ns: 0.2, env: 1.3, alb: 0, macro: 0.15 },   // tinted, opaque: city windows
+  clearglass:   { kind: 'mirror', color: 0xdcebf0, rough: 1.2, metal: 0, scale: 0.4, ns: 0.15, env: 1.5, alb: 0, opacity: 0.2 },     // see-through panes
+  brushed:      { kind: 'metal', variant: 'brushed', color: 0xb9bdc1, rough: 1, metal: 1, scale: 0.9, ns: 0.6, env: 1.1, macro: 0.4 },
+  paintedmetal: { kind: 'worn', color: 0x3f6f8c, rough: 1, metal: 1, scale: 0.45, ns: 1, env: 0.9, macro: 0.5 },
+  concrete:     { kind: 'concrete', variant: 'cast', color: 0xb9b4ab, rough: 1, scale: 0.25, ns: 1, env: 0.6, macro: 0.8 },
+  plaster:      { kind: 'concrete', variant: 'smooth', color: 0xd9d2c4, rough: 1, scale: 0.35, ns: 0.6, env: 0.6, macro: 0.5 },
+  asphalt:      { kind: 'asphalt', color: 0x6a6b6f, rough: 1, scale: 0.4, ns: 0.8, env: 0.6, macro: 1 },
+  marble:       { kind: 'marble', variant: 'white', color: 0xf1ece2, rough: 1.2, scale: 0.22, ns: 0.25, env: 1.1, macro: 0.2 },
+  darkmarble:   { kind: 'marble', variant: 'black', color: 0x26272b, rough: 1.2, scale: 0.22, ns: 0.25, env: 1.2, macro: 0.2 },
+  brass:        { kind: 'brass', color: 0xc99a4b, rough: 1, metal: 1, scale: 0.8, ns: 0.5, env: 1.1, macro: 0.3 },
+  wood:         { kind: 'wood', variant: 'solid', color: 0xa08a76, rough: 0.8, scale: 0.6, ns: 0.6, env: 0.8, macro: 0.4 },
+  planks:       { kind: 'wood', variant: 'planks', color: 0xa8988a, rough: 1, scale: 0.5, ns: 1, env: 0.6, macro: 0.6 },
+  bark:         { kind: 'bark', variant: 'pine', color: 0x85786c, rough: 1, scale: 0.7, ns: 1.3, env: 0.4, macro: 0.6 },
+  rock:         { kind: 'rock', variant: 'craggy', color: 0x8c867d, rough: 1, scale: 0.16, ns: 1.3, env: 0.55, macro: 0.9 },
+  strata:       { kind: 'rock', variant: 'strata', color: 0x96877a, rough: 1, scale: 0.06, ns: 1.3, env: 0.55, macro: 0.9 },
+  snow:         { kind: 'snow', color: 0xf0f5fb, rough: 1, scale: 0.18, ns: 0.9, env: 0.8, macro: 0.25 },
+  ice:          { kind: 'glacier', color: 0xdfeaf0, rough: 1, scale: 0.22, ns: 0.6, env: 1.3, macro: 0.4 },
+  wet:          { kind: 'asphalt', color: 0x44464a, rough: 1, scale: 0.4, ns: 1, env: 0.9, macro: 1, wet: 0.75 },
+};
+const REAL = new Map();
+export function realMaterial(name, o = {}) {
+  const r = REAL_MATERIALS[name] || REAL_MATERIALS.concrete, key = name + '|' + JSON.stringify(o); if (REAL.has(key)) return REAL.get(key);
+  const m = new THREE.MeshStandardMaterial({ color: o.color ?? r.color, roughness: r.rough * (o.rough ?? 1), metalness: r.metal ?? 0, envMapIntensity: r.env, vertexColors: !!o.vertexColors, side: o.side ?? THREE.FrontSide }); m.name = 'real-' + name; m.userData.envBase = r.env; managed.add(m); if (o.vertexColors) m.color.setHex(o.color ?? 0xffffff);
+  const op = o.opacity ?? r.opacity ?? 1; if (op < 1) { m.transparent = true; m.opacity = op; m.depthWrite = false; }
+  if (r.kind) {
+    const set = getTextureSet(r.kind, { variant: r.variant }), gain = Math.min(6, 1 / Math.max(0.03, set.mean)); const uv = !!o.uv || set.hasMetal && o.uv !== false && !!o.repeat;
+    if (uv) { const rep = o.repeat ?? 1; if (r.alb !== 0) { m.map = uvClone(set.map, rep); m.color.multiplyScalar(gain); } m.normalMap = uvClone(set.normalMap, rep); m.roughnessMap = uvClone(set.roughnessMap, rep); if (set.hasMetal) m.metalnessMap = m.roughnessMap; m.normalScale.set(r.ns, r.ns); }
+    else { if (set.hasMetal) m.metalness = 0; triplanar(m, set, { scale: o.scale ?? r.scale, space: o.space || 'world', normalStr: r.ns, albAmt: r.alb ?? 0.95, albGain: gain, fade: o.fade ?? 220 }); }
+  }
+  weather(m, { macro: o.macro ?? r.macro ?? 0.4, wet: o.wet ?? r.wet ?? 0, dirt: o.dirt ?? 0, snow: o.snow ?? 0, groundY: o.groundY ?? 0, object: o.space === 'object' }); REAL.set(key, m); return m;
+}
+/** Large-scale variation (kills tiling), grime rising from the ground, puddles on level ground, snow on top faces. Two texture reads. */
+export function weather(m, { macro = 0.5, wet = 0, dirt = 0, snow = 0, groundY = 0, object = false } = {}) {
+  const U = { wN: { value: noiseTexture() }, wA: { value: new THREE.Vector4(macro, wet, dirt, snow) }, wG: { value: groundY } }; m.userData.weather = U; const prev = m.onBeforeCompile, pk = m.customProgramCacheKey();
+  m.onBeforeCompile = (sh, r) => { prev.call(m, sh, r); Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp, vWn;').replace('#include <project_vertex>', `#include <project_vertex>
+{ vec4 wq = vec4(transformed, 1.); vec3 wn = objectNormal;
+#ifdef USE_INSTANCING
+  wq = instanceMatrix * wq; wn = mat3(instanceMatrix) * wn;
+#endif
+  vWp = ${object ? 'wq.xyz' : '(modelMatrix * wq).xyz'}; vWn = mat3(modelMatrix) * wn; }`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp, vWn; uniform sampler2D wN; uniform vec4 wA; uniform float wG;')
+      .replace('#include <emissivemap_fragment>', `{ vec3 wn = normalize(vWn); vec2 wp = abs(wn.y) > .6 ? vWp.xz : vec2(vWp.x + vWp.z, vWp.y); vec4 a = texture2D(wN, wp * .011), b = texture2D(wN, wp * .093 + .4);
+  float mac = (a.r - .5) * .9 + (b.g - .5) * .45; diffuseColor.rgb *= 1. + mac * .62 * wA.x; roughnessFactor = clamp(roughnessFactor + (b.r - .5) * .22 * wA.x, .04, 1.);
+  float dr = clamp(exp(-max(0., vWp.y - wG) * .9) * 1.1 + smoothstep(.52, .8, b.a) * .55, 0., 1.) * wA.z * (.5 + b.r); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.085, .070, .055), clamp(dr, 0., .85)); roughnessFactor = mix(roughnessFactor, .95, clamp(dr, 0., .8));
+  float fl = smoothstep(.8, .97, wn.y), pud = smoothstep(1.02 - wA.y * .75, 1.10 - wA.y * .72, a.g * .65 + b.b * .5) * fl * step(.01, wA.y); diffuseColor.rgb *= 1. - .45 * wA.y - .25 * pud; roughnessFactor = mix(roughnessFactor * (1. - .5 * wA.y), .045, pud); normal = normalize(mix(normal, normalize((viewMatrix * vec4(wn, 0.)).xyz), pud * .96));
+  float sn = smoothstep(.62 - wA.w * .5, .78 - wA.w * .4, wn.y + (b.r - .5) * .5) * step(.01, wA.w); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .90, .96), sn); roughnessFactor = mix(roughnessFactor, .82, sn); metalnessFactor *= 1. - max(sn, clamp(dr, 0., 1.)); }
+#include <emissivemap_fragment>`); };
+  m.customProgramCacheKey = () => 'wx' + (object ? 'o' : 'w') + '|' + pk; m.needsUpdate = true; return m;
 }
 
 // ------------------------------------------------------------------ rim light

@@ -1,95 +1,73 @@
-// Controller-free hands: hero gauntlet rendering (herohands.js) + robust gestures.
-// Gestures: pinch (with hysteresis), palm-forward "thrust", fist.
+// Controller-free hands: turns the headset's joints into steady per-hand state and draws the hero gauntlets (herohands.js).
+// The gestures themselves live in gestures.js. Everybody else reads:
+//   hands.state[i]   i = 0 left, 1 right, always. World space, except vel which leaves out your own flight:
+//     tracked, seen (false during a short dropout), handed, pos (wrist), vel (m/s), peak (best speed of the last 0.15 s, for throws),
+//     palm (unit, out of the palm), aim (unit), tip (index tip), fist, open, pinch, point, cup, cupT, beam, push, wing, busy, scale
+//   hands.wing       { active, turn -1..1 (right +), climb -1..1 (up +), throttle 0..1, cruise, folded, hand, lock 0..1 }
+// A hand that is not tracked still has a sensible pos/aim (beside your view) so screen play and simulated gestures work.
 import * as THREE from 'three';
-import { bus } from './core.js';
+import { bus, settings } from './core.js';
 import { HeroHands } from './herohands.js';
+import { HandShape } from './gestures.js';
 
-const JOINTS = ['wrist','thumb-metacarpal','thumb-phalanx-proximal','thumb-phalanx-distal','thumb-tip',
- 'index-finger-metacarpal','index-finger-phalanx-proximal','index-finger-phalanx-intermediate','index-finger-phalanx-distal','index-finger-tip',
- 'middle-finger-metacarpal','middle-finger-phalanx-proximal','middle-finger-phalanx-intermediate','middle-finger-phalanx-distal','middle-finger-tip',
- 'ring-finger-metacarpal','ring-finger-phalanx-proximal','ring-finger-phalanx-intermediate','ring-finger-phalanx-distal','ring-finger-tip',
- 'pinky-finger-metacarpal','pinky-finger-phalanx-proximal','pinky-finger-phalanx-intermediate','pinky-finger-phalanx-distal','pinky-finger-tip'];
-
-const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
+const _r = new THREE.Vector3(), _u = new THREE.Vector3(0, 1, 0), _h = new THREE.Vector3();
+const blank = i => ({
+  tracked: false, seen: false, handed: i ? 'right' : 'left', pos: new THREE.Vector3(), vel: new THREE.Vector3(), peak: new THREE.Vector3(), palm: new THREE.Vector3(0, 0, -1), aim: new THREE.Vector3(0, 0, -1), tip: new THREE.Vector3(),
+  fist: false, open: false, pinch: false, point: false, cup: false, cupT: 0, beam: false, push: false, wing: false, busy: '', scale: 1, thrust: 0, squeeze: 0
+});
 
 export class Hands {
   constructor(renderer, parent) {
+    this.parent = parent;
     this.hands = [renderer.xr.getHand(0), renderer.xr.getHand(1)];
-    this.state = [this.blank(), this.blank()];
+    this.state = [blank(0), blank(1)];
+    this.shapes = [new HandShape(), new HandShape()];
+    this.wing = { active: false, turn: 0, climb: 0, throttle: 0, cruise: false, folded: false, hand: -1, lock: 0 };
+    this.boosting = false; this.shielding = false; this.engine = null; // set by gestures.js
     // armored hero gauntlets driven by the joints (and first-person arms when playing on a screen)
     this.hero = new HeroHands(parent, renderer);
     this.flatOn = false; // the game sets this while playing on a screen
-    this.hands.forEach((h, i) => {
-      parent.add(h);
-      h.addEventListener('connected', e => { this.state[i].handed = e.data.handedness; this.state[i].tracked = true; });
-      h.addEventListener('disconnected', () => { this.state[i].tracked = false; });
-    });
+    for (const h of this.hands) {
+      parent.add(h); h.userData.side = '';
+      h.addEventListener('connected', e => { h.userData.side = e.data && e.data.hand ? e.data.handedness || 'right' : ''; this.sort(); });
+      h.addEventListener('disconnected', () => { h.userData.side = ''; });
+    }
   }
-  blank() { return { tracked: false, handed: '', pinch: false, thrust: 0, fist: false, palmN: new THREE.Vector3(), tip: new THREE.Vector3() }; }
+  /** headsets hand out the two slots in any order: keep left at 0 and right at 1 */
+  sort() { const [a, b] = this.hands; if (a.userData.side === 'right' && b.userData.side !== 'right' || b.userData.side === 'left' && a.userData.side !== 'left') { this.hands[0] = b; this.hands[1] = a; this.shapes.reverse(); } }
   setHero(id) { this.hero.setHero(id); }
   cast(i, dir) { this.hero.cast(i, dir, this); }
-  joint(i, name) { const j = this.hands[i].joints[name]; return j && j.visible !== false ? j : null; }
+  joint(i, name) { const j = this.hands[i].joints && this.hands[i].joints[name]; return j && j.visible !== false ? j : null; }
+  /** joints of hand i, or null while the headset cannot see it */
+  jointMap(i) { const h = this.hands[i]; return h.userData.side && h.visible !== false && h.joints && h.joints.wrist && h.joints.wrist.visible !== false ? h.joints : null; }
 
   update(headPos, headFwd, dt = 1 / 72, powers = null, flight = null) {
+    const P = this.parent; P.updateWorldMatrix(true, false); const M = P.matrixWorld;
     for (let i = 0; i < 2; i++) {
-      const st = this.state[i], h = this.hands[i];
-      if (!st.tracked || !h.joints || !h.joints['wrist']) { st.pinch = false; st.thrust = 0; st.squeeze = 0; st.fistT = 0; continue; }
-      const thumb = h.joints['thumb-tip'], index = h.joints['index-finger-tip'];
-      const wrist = h.joints['wrist'], idxM = h.joints['index-finger-metacarpal'], pnkM = h.joints['pinky-finger-metacarpal'], midT = h.joints['middle-finger-tip'];
-      if (!thumb || !index || !wrist || !idxM || !pnkM || !midT) continue;
-      // pinch with hysteresis (2cm on / 3.2cm off)
-      const d = thumb.position.distanceTo(index.position);
-      const extNow = midT.position.distanceTo(wrist.position);
-      const was = st.pinch; st.pinch = was ? d < 0.032 : (d < 0.02 && extNow > 0.1); // a closed fist is never a pinch
-      if (st.pinch && !was) bus.emit('pinch', { hand: st.handed, i });
-      if (!st.pinch && was) bus.emit('pinchEnd', { hand: st.handed, i });
-      st.tip.copy(index.position);
-      // palm normal (sign by handedness)
-      _a.subVectors(idxM.position, wrist.position); _b.subVectors(pnkM.position, wrist.position);
-      st.palmN.crossVectors(_a, _b).normalize(); if (st.handed === 'left') st.palmN.negate();
-      // extended fingers? fist = middle tip close to wrist
-      const ext = midT.position.distanceTo(wrist.position);
-      st.fist = ext < 0.09;
-      // thrust: the classic flying pose — open hand reached out in front of you.
-      // Measured as wrist reach along the gaze direction; works seated, no palm-sign ambiguity.
-      _c.subVectors(wrist.position, headPos);
-      const reach = _c.dot(headFwd);
-      st.thrust = (!st.fist && ext > 0.13 && reach > 0.30) ? Math.min(1, (reach - 0.30) / 0.18) : 0;
-      // ARMREST SIGNS — hand resting low (lap / armrest), no reaching needed:
-      //   squeeze a fist = fly · both fists = boost · open hand = slow down · thumb+middle = map · thumb+ring = change view
-      st.rest = wrist.position.y < headPos.y - 0.26 && reach < 0.30;
-      st.fistT = st.fist && st.rest ? (st.fistT || 0) + dt : 0;
-      st.squeeze = st.fistT > 0.22 ? 1 : 0;
-      const ringT = h.joints['ring-finger-tip'];
-      const dM = thumb.position.distanceTo(midT.position), dR = ringT ? thumb.position.distanceTo(ringT.position) : 1;
-      const pm = !st.fist && !st.pinch && (st.pm ? dM < 0.032 : dM < 0.018 && d > 0.03);
-      const pr = !st.fist && !st.pinch && !pm && (st.pr ? dR < 0.032 : dR < 0.018 && dM > 0.03);
-      if (pm && !st.pm) bus.emit('pinchMid', { i }); if (pr && !st.pr) bus.emit('pinchRing', { i });
-      st.pm = pm; st.pr = pr;
-      // Wayfinder sign: open hand raised close in front of your face (look at your palm), held ~0.5 s.
-      const lateral = Math.sqrt(Math.max(0, _c.lengthSq() - reach * reach));
-      const look = !st.fist && !st.pinch && ext > 0.13 && reach > 0.08 && reach < 0.29 && lateral < 0.22 && wrist.position.y > headPos.y - 0.32;
-      st.lookT = look ? (st.lookT || 0) + dt : 0;
-      if (st.lookT > 0.5 && !st.lookFired) { st.lookFired = true; bus.emit('palmLook', { i, hand: st.handed }); }
-      if (!look) st.lookFired = false;
-      // WAVE: open hand at shoulder height or above, swinging side to side (3 direction changes within ~1.2 s)
-      const up = !st.fist && ext > 0.13 && wrist.position.y > headPos.y - 0.15;
-      const vx = wrist.position.x - (st.lastX === undefined ? wrist.position.x : st.lastX); st.lastX = wrist.position.x;
-      st.waveT = (st.waveT || 0) + dt;
-      if (up && Math.abs(vx) > 0.004) { const sg = Math.sign(vx); if (st.lastSign && sg !== st.lastSign) { st.flips = (st.flips || 0) + 1; st.waveT = 0; } st.lastSign = sg; }
-      if (st.waveT > 1.2 || !up) { st.flips = 0; }
-      if (st.flips >= 3) { st.flips = 0; bus.emit('wave', { i }); }
+      const st = this.state[i], s = this.shapes[i], was = s.pinch;
+      s.update(this.jointMap(i), this.hands[i].userData.side || st.handed, dt, !!settings.gentleHands);
+      st.tracked = s.tracked; st.seen = s.seen; st.scale = s.scale; st.open = s.open; st.pinch = s.pinch;
+      if (s.tracked) {
+        st.fist = s.fist; st.point = s.point;
+        st.pos.copy(s.pos).applyMatrix4(M); st.tip.copy(s.tip).applyMatrix4(M);
+        st.palm.copy(s.palm).transformDirection(M); st.aim.copy(s.aim).transformDirection(M);
+        st.vel.copy(s.vel).transformDirection(M).multiplyScalar(s.speed);
+        st.peak.copy(s.peak); const k = st.peak.length(); st.peak.transformDirection(M).multiplyScalar(k);
+      } else { // stand-in pose beside your view
+        _r.crossVectors(headFwd, _u).normalize(); if (!_r.lengthSq()) _r.set(1, 0, 0);
+        _h.copy(headPos).addScaledVector(headFwd, 0.42).addScaledVector(_r, i ? 0.19 : -0.19); _h.y -= 0.2;
+        st.pos.copy(_h).applyMatrix4(M); st.tip.copy(_h).addScaledVector(headFwd, 0.12).applyMatrix4(M);
+        st.aim.copy(headFwd).transformDirection(M); st.palm.copy(st.aim); st.vel.set(0, 0, 0); st.peak.set(0, 0, 0);
+      }
+      // gauntlet glow: brighter on the hand that is flying
+      st.squeeze = 0; st.thrust = this.boosting ? 1 : this.wing.active && this.wing.hand === i ? this.wing.throttle : 0;
+      if (!this.engine && s.pinch !== was) bus.emit(s.pinch ? 'pinch' : 'pinchEnd', { hand: st.handed, i }); // gestures.js failed to load: selecting must still work
     }
-    // CAPE SPREAD: both hands raised above your head and spread wide (held ~0.4 s) → cape unfurls (toggle glide)
-    const L = this.hands[0].joints && this.hands[0].joints['wrist'], R = this.hands[1].joints && this.hands[1].joints['wrist'];
-    const spread = this.state[0].tracked && this.state[1].tracked && L && R && L.position.y > headPos.y + 0.05 && R.position.y > headPos.y + 0.05 && L.position.distanceTo(R.position) > 0.75;
-    this.capeT = spread ? (this.capeT || 0) + dt : 0;
-    if (this.capeT > 0.4 && !this.capeFired) { this.capeFired = true; bus.emit('capeSpread'); }
-    if (!spread) this.capeFired = false;
     this.hero.flatOn = this.flatOn;
     this.hero.update(dt, this, headFwd, powers, flight);
   }
-  thrust() { return Math.max(this.state[0].thrust, this.state[1].thrust, this.state[0].squeeze || 0, this.state[1].squeeze || 0); }
-  boost() { return !!(this.state[0].squeeze && this.state[1].squeeze); }
+  /** 0..1 forward power from Hero Boost or the Wing Hand (cruise lives in flight.js) */
+  thrust() { return this.boosting ? 1 : this.wing.active && !this.wing.folded ? this.wing.throttle : 0; }
+  boost() { return this.boosting; }
   anyTracked() { return this.state[0].tracked || this.state[1].tracked; }
 }

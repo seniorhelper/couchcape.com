@@ -38,10 +38,14 @@ export const LINES = {
 };
 
 // ---------- spoken narration (free, on-device, optional) ----------
-let voiceOn = true;
+let voiceOn = true, player = null;
+// vo.js registers here: player(text, who, secs) -> true when it has handled the sound (recorded file or its own voice)
+export function setVoicePlayer(fn) { player = fn; }
 export function setVoice(on) { voiceOn = on; if (!on && 'speechSynthesis' in window) speechSynthesis.cancel(); }
 export function say(text, who = GUIDE, secs = 0) {
-  bus.emit('say', { who, text, secs: secs || Math.min(9, 2.5 + text.length * 0.055) });
+  const shown = secs || Math.min(9, 2.5 + text.length * 0.055);
+  bus.emit('say', { who, text, secs: shown });
+  if (voiceOn && player) { try { if (player(text, who, shown)) return; } catch (e) { /* fall back to the browser voice */ } }
   if (voiceOn && who === GUIDE && 'speechSynthesis' in window) {
     try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = 1.02; u.pitch = 1.05; speechSynthesis.speak(u); } catch (e) {}
   }

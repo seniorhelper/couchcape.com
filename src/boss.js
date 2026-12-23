@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { bus, settings, DIFF } from './core.js';
 import { SFX } from './audio.js';
+import { react, kindOf } from './enemies.js';
 
 let art = null;
 export async function loadBossArt() { try { art = await import('./art/foes.js'); } catch (e) { /* fallback below */ } }
@@ -41,8 +42,8 @@ export class Boss {
     this.need = { easy: 2, medium: 3, hard: 4, expert: 5 }[settings.difficulty];
     this.targets = this.b.weakPoints.map((wp, i) => {
       const self = this;
-      return { i, obj: wp, pos: new THREE.Vector3(), alive: false, radius: 1.8, hp: 0, sealed: false,
-        hit() { if (!this.alive) return; this.hp--; SFX.freeze(); self.heart.addSparks(5); bus.emit('bossHit', this);
+      return { i, obj: wp, pos: new THREE.Vector3(), alive: false, radius: 1.8, hp: 0, sealed: false, cd: 0,
+        hit(power, info) { if (!this.alive || this.cd > 0) return; this.cd = 0.3; react(kindOf(power, info), this.pos, 2); this.hp--; SFX.freeze(); self.heart.addSparks(5); bus.emit('bossHit', this);
           if (this.hp <= 0) { this.alive = false; this.sealed = true; self.b.sealWeakPoint(this.i); bus.emit('toast', 'Weak point sealed!'); self.checkPhase(); } } };
     });
     this.setPhase(1);
@@ -75,7 +76,7 @@ export class Boss {
     if (!this.b) return;
     this.b.update(dt, time);
     if (!this.active) return;
-    for (const t of this.targets) t.obj.getWorldPosition(t.pos);
+    for (const t of this.targets) { t.obj.getWorldPosition(t.pos); if (t.cd > 0) t.cd -= dt; }
     const d = DIFF[settings.difficulty];
     this.attackT -= dt;
     // face mirror location (between head weak point and torso)
