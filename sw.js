@@ -1,8 +1,8 @@
 // CouchCape service worker: offline-friendly app shell.
 // Network-first for pages and JS modules (so a new release is never mixed with old modules),
 // cache-first for static assets. Only complete, same-origin 200 responses are cached.
-const VERSION = 'couchcape-v0.5';
-const PRECACHE = ['/', '/index.html', '/site/site.css', '/site/nav.js', '/src/ui.css', '/src/main.js', '/manifest.webmanifest', '/assets/favicon.svg', '/assets/logo.svg', '/privacy/', '/hand-signs/', '/404.html'];
+const VERSION = 'couchcape-v0.6';
+const PRECACHE = ['/', '/index.html', '/site/site.css', '/site/nav.js', '/src/ui.css', '/src/main.js', '/src/pass-lock.js', '/manifest.webmanifest', '/assets/favicon.svg', '/assets/logo.svg', '/privacy/', '/hand-signs/', '/404.html'];
 
 self.addEventListener('install', e => {
   self.skipWaiting();

@@ -168,6 +168,7 @@ function refreshDestinations() {
   way.setActions(acts);
 }
 function hop(dest) {
+  if (dest.world && dest.world !== 'aurelia' && window.VRPass && !VRPass.ok(dest.world)) { VRPass.ask(t => bus.emit('toast', t), renderer.xr.getSession()); return; }
   if (dest.world && dest.world !== 'aurelia' && !dest.keepWorld) { ensureLevel(dest.world); dest = DEST['world:' + dest.world]; }
   way.go(dest);
 }
@@ -213,6 +214,7 @@ bus.on('pinchRing', () => { if (state === 'play' || state === 'won') cycleView()
 bus.on('palmLook', () => { if (state === 'play' || state === 'board' || state === 'won') way.toggle(); });
 
 function pickHero(id) {
+  if (window.VRPass && !VRPass.ok(id)) { VRPass.ask(t => bus.emit('toast', t), renderer.xr.getSession()); return; } // VR pass, asleep until Jan 1 2027
   heroId = id; powers.setHero(id); lineup.choose(id); SFX.container(); setAvatar(id);
   hands.setHero(id); // hero gauntlets (herohands.js)
   say(LINES.picked(heroName(id)));
@@ -225,6 +227,7 @@ function pickHero(id) {
 
 // ---------- board game ----------
 function startBoard() {
+  if (window.VRPass && !VRPass.ok('board')) { VRPass.ask(t => bus.emit('toast', t), renderer.xr.getSession()); return; }
   if (!BoardMod || !BoardMod.BoardGame) { bus.emit('toast', 'Board game unavailable in this build'); return; }
   if (!heroId) { bus.emit('toast', 'Pick a hero first'); return; }
   raids.clear(); boss.stop(); miniBoss.stop();
